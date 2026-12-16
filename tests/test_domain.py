@@ -5,13 +5,13 @@ import pytest
 from atlas_research_sdlc.config import parse_config
 from atlas_research_sdlc.domain.errors import ConfigError
 from atlas_research_sdlc.domain.models import new_run_id
-from atlas_research_sdlc.utils.safety import (
+from atlas_research_sdlc.utils.agent_playbook_parser import parse_agent, parse_playbook
+from atlas_research_sdlc.utils.content_guard import (
     as_untrusted,
     is_refused_path,
     mask_secrets,
     sanitize_for_terminal,
 )
-from atlas_research_sdlc.utils.specs import parse_agent, parse_playbook
 
 
 def test_parse_agent():

@@ -16,7 +16,7 @@ from contextvars import ContextVar
 from pathlib import Path
 from typing import Any
 
-from atlas_research_sdlc.utils.safety import mask_secrets
+from atlas_research_sdlc.utils.content_guard import mask_secrets
 
 _current: ContextVar[tuple[str, str] | None] = ContextVar("atlasai_span", default=None)
 
