@@ -1,17 +1,17 @@
-"""Domain core: spec parsers, config and pure safety helpers. No I/O."""
+"""Domain models, spec parsers, config and pure safety helpers. No I/O."""
 
 import pytest
 
 from atlas_research_sdlc.config import parse_config
 from atlas_research_sdlc.domain.errors import ConfigError
 from atlas_research_sdlc.domain.models import new_run_id
-from atlas_research_sdlc.domain.safety import (
+from atlas_research_sdlc.utils.safety import (
     as_untrusted,
     is_refused_path,
     mask_secrets,
     sanitize_for_terminal,
 )
-from atlas_research_sdlc.domain.specs import parse_agent, parse_playbook
+from atlas_research_sdlc.utils.specs import parse_agent, parse_playbook
 
 
 def test_parse_agent():
