@@ -53,7 +53,7 @@ CLI (driving adapter)
 |---|---|
 | S1 Side effects only after a gate, idempotent | `apply_<stage>` node, idempotency keys in commit trailers |
 | S2 Hard per-run token cap, kept across resumes | `harness/budget.py`, `model.usage` events |
-| S3 Only `.atlasai/artifacts/` is committed; secrets masked | `atlasai init`, `adapters/jsonl_trace.py`, `domain/safety.py` |
+| S3 Only `.atlasai/artifacts/` is committed; secrets masked | `atlasai init`, `adapters/jsonl_trace.py`, `utils/safety.py` |
 | S4 Approvals pin the artifact's sha256 | `GateDecision.sha256`, `apply` node, `verify_pinned` |
 | S5 Agents cannot change their own rules | run snapshot of config, playbook and agent files; per-stage write path |
 | S6 Web content is untrusted | `<untrusted>` framing, fetch only searched URLs, gate view sanitiser |
