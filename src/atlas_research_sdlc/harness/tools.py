@@ -14,7 +14,7 @@ from typing import Any
 from atlas_research_sdlc.domain.errors import PolicyViolation
 from atlas_research_sdlc.domain.models import ArtifactRef, ToolSpec
 from atlas_research_sdlc.ports import ArtifactStorePort, EventStorePort, RepoPort, SearchPort
-from atlas_research_sdlc.utils.safety import as_untrusted, is_refused_path
+from atlas_research_sdlc.utils.content_guard import as_untrusted, is_refused_path
 
 MAX_READ_BYTES = 60_000
 
