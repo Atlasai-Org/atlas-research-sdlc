@@ -13,7 +13,7 @@ from atlas_research_sdlc.domain.errors import ConfigError
 from atlas_research_sdlc.domain.models import RUN_SCHEMA_VERSION, AgentSpec, Playbook
 from atlas_research_sdlc.harness.tools import BUILTIN_TOOLS
 from atlas_research_sdlc.harness.verifiers import validate_spec
-from atlas_research_sdlc.utils.specs import parse_agent, parse_playbook
+from atlas_research_sdlc.utils.agent_playbook_parser import parse_agent, parse_playbook
 
 META = "__meta__.json"
 
