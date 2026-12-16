@@ -1,4 +1,4 @@
-name: CI
+name: Tests
 
 on:
   push:
@@ -22,9 +22,7 @@ jobs:
           python-version: ${{ matrix.python }}
           enable-cache: true
       - run: uv sync --locked
-      - run: uv run ruff check .
-      - run: uv run ruff format --check .
-      - name: Tests
+      - name: Run tests
         run: |
           git config --global user.name "CI"
           git config --global user.email "ci@example.com"
