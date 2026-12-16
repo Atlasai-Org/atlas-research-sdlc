@@ -16,8 +16,8 @@ from atlas_research_sdlc.app.service import RunService
 from atlas_research_sdlc.app.wiring import build_service
 from atlas_research_sdlc.domain.errors import AtlasError
 from atlas_research_sdlc.domain.models import GateDecision, sha256_bytes
-from atlas_research_sdlc.utils.safety import sanitize_for_terminal
 from atlas_research_sdlc.ports import EngineStatus
+from atlas_research_sdlc.utils.safety import sanitize_for_terminal
 
 app = typer.Typer(
     help="ATLAS-AI: an AI-native SDLC orchestrator. Agents do the steps, you approve each gate.",
