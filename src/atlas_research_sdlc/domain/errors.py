@@ -1,0 +1,33 @@
+"""Errors the core raises. Adapters translate their own failures into these."""
+
+
+class AtlasError(Exception):
+    """Base class for every error ATLAS reports to the user."""
+
+
+class ConfigError(AtlasError):
+    """atlasai.yaml, a playbook or an agent file is missing or invalid."""
+
+
+class PolicyViolation(AtlasError):
+    """An agent tried to do something its policy does not allow."""
+
+
+class BudgetExceeded(AtlasError):
+    """The run's token cap is spent (rule S2)."""
+
+
+class StaleApproval(AtlasError):
+    """An artifact changed after it was approved or shown at the gate (rule S4)."""
+
+
+class SchemaMismatch(AtlasError):
+    """A run was started by an incompatible ATLAS version (rule S7)."""
+
+
+class RunLocked(AtlasError):
+    """Another process holds this run (rule S8)."""
+
+
+class RunNotFound(AtlasError):
+    """No run with that ID exists in this project."""

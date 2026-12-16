@@ -1,0 +1,40 @@
+from pydantic_ai.messages import ModelResponse, TextPart, ToolCallPart
+from pydantic_ai.models.function import FunctionModel
+
+from atlas_research_sdlc.adapters.pydantic_ai_model import PydanticAIModels
+from atlas_research_sdlc.domain.models import Message, ToolCall, ToolSpec
+
+
+def test_round_trip_with_tools():
+    seen = {}
+
+    def fn(messages, info):
+        seen["tools"] = [t.name for t in info.function_tools]
+        seen["n"] = len(messages)
+        if seen["n"] == 1:
+            return ModelResponse(parts=[ToolCallPart("fs.read", {"path": "a"}, "c1")])
+        return ModelResponse(parts=[TextPart("final")])
+
+    port = PydanticAIModels({"fast": "fake"}, {"fast": FunctionModel(fn)})
+    tool = ToolSpec("fs.read", "read", {"type": "object", "properties": {}})
+    msgs = [Message("system", "sys"), Message("user", "go")]
+    r = port.complete("fast", msgs, [tool])
+    assert r.tool_calls[0].name == "fs.read" and r.tool_calls[0].args == {"path": "a"}
+    assert seen["tools"] == ["fs.read"]
+    msgs += [
+        Message("assistant", "", tool_calls=(ToolCall("c1", "fs.read", {"path": "a"}),)),
+        Message("tool", "content", tool_call_id="c1", tool_name="fs.read"),
+    ]
+    r = port.complete("fast", msgs, [tool])
+    assert r.text == "final" and seen["n"] == 3 and r.total_tokens > 0
+
+
+def test_unknown_tier_is_config_error():
+    import pytest
+
+    from atlas_research_sdlc.domain.errors import ConfigError
+
+    with pytest.raises(ConfigError):
+        PydanticAIModels({}).model_name("reasoning")
+    with pytest.raises(ConfigError):
+        PydanticAIModels({"fast": "nosuchprovider:model"}).complete("fast", [Message("user", "x")])
