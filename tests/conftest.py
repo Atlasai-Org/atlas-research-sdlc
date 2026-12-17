@@ -19,8 +19,12 @@ GOOD_DOC = (
 
 
 def git(root: Path, *args: str) -> str:
-    return subprocess.run(
-        ["git", *args], cwd=root, check=True, capture_output=True, text=True
+    return subprocess.run(  # noqa: S603  (test helper, fixed argv)
+        ["git", *args],  # noqa: S607
+        cwd=root,
+        check=True,
+        capture_output=True,
+        text=True,
     ).stdout.strip()
 
 

@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from conftest import GOOD_DOC, Script, service
+from conftest import GOOD_DOC, Script, last_user_text, service
+from pydantic_ai.messages import ModelResponse, TextPart
 
 from atlas_research_sdlc.domain.models import GateDecision, sha256_bytes
 
@@ -39,9 +40,6 @@ def test_reject_reruns_agent_with_feedback(project):
     seen = []
 
     def fn(messages, info):
-        from conftest import last_user_text
-        from pydantic_ai.messages import ModelResponse, TextPart
-
         seen.append(last_user_text(messages))
         return ModelResponse(parts=[TextPart(GOOD_DOC)])
 

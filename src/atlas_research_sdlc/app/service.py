@@ -20,9 +20,11 @@ from atlas_research_sdlc.domain.models import (
     AGENT_AUTHOR_EMAIL,
     AGENT_AUTHOR_NAME,
     RUN_SCHEMA_VERSION,
+    AgentSpec,
     ArtifactRef,
     GateDecision,
     Message,
+    Playbook,
     VerifierReport,
     new_run_id,
 )
@@ -58,6 +60,18 @@ class Ports:
     trace: TracePort
     search: SearchPort
     repo: RepoPort
+
+
+@dataclass
+class _RunCtx:
+    """What the node bodies of one run need. Built once per run from its snapshot."""
+
+    run_id: str
+    playbook: Playbook
+    agents: dict[str, AgentSpec]
+    stages: list[str]
+    harness: AgentHarness
+    context_md: str
 
 
 class RunService:
@@ -98,140 +112,155 @@ class RunService:
         self._models[run_id] = model
         harness = AgentHarness(model, self.p.trace, budget, config.limits)
 
-        # ------------------------------------------------ agent node body
-        def run_stage(stage: str, state: RunState) -> dict[str, Any]:
-            spec = playbook.stage(stage)
-            agent = agents[spec.agent]
-            idx = stages.index(stage)
-            inputs: dict[str, ArtifactRef] = {}
-            for prev in stages[:idx]:
-                ref = ArtifactRef.from_dict(state["approved"][prev])
-                try:
-                    self.p.store.verify_pinned(ref)  # rule S4: inputs are the approved bytes
-                except StaleApproval as e:
-                    return {"failure": {"stage": stage, "reason": str(e)}}
-                inputs[prev] = ref
-            ctx = ToolContext(
-                run_id=run_id,
-                stage=stage,
-                agent=agent.name,
-                root=self.p.root,
-                inputs=inputs,
-                store=self.p.store,
-                events=self.p.events,
-                search=self.p.search,
-                repo=self.p.repo,
-            )
-            task = HarnessTask(
-                idea=state["idea"],
-                stage=stage,
-                inputs=list(inputs),
-                feedback=(state.get("feedback") or {}).get(stage),
-                project_context=context_md,
-            )
-            self.p.events.append(run_id, agent.name, "stage.started", {"stage": stage})
-            result = harness.run(agent, task, ToolRegistry(agent.tools), ctx)
-            update: dict[str, Any] = {"notice": None}
-            if result.content:
-                # The harness, not the model, writes the file, into the stage's own folder (S5).
-                ref = self.p.store.write(run_id, stage, agent.name, spec.agent, result.content)
-                self.p.events.append(
-                    run_id,
-                    agent.name,
-                    "artifact.written",
-                    {
-                        "stage": stage,
-                        "path": ref.path,
-                        "sha256": ref.sha256,
-                        "version": ref.version,
-                    },
-                )
-                update["artifacts"] = {**(state.get("artifacts") or {}), stage: ref.to_dict()}
-            if result.report:
-                update["verifier"] = {
-                    **(state.get("verifier") or {}),
-                    stage: result.report.to_dict(),
-                }
-            if result.ok:
-                update["failure"] = None
-                self.p.events.append(
-                    run_id,
-                    agent.name,
-                    "stage.verified",
-                    {"stage": stage, "attempts": result.attempts},
-                )
-            else:
-                update["failure"] = {
-                    "stage": stage,
-                    "reason": result.reason,
-                    "attempts": result.attempts,
-                }
-                self.p.events.append(
-                    run_id,
-                    agent.name,
-                    "stage.failed",
-                    {"stage": stage, "reason": result.reason, "attempts": result.attempts},
-                )
-            return update
-
-        # ------------------------------------------------ apply node body (post-gate, rule S1)
-        def apply(
-            stage: str, state: RunState, d: GateDecision, next_node: str
-        ) -> tuple[str, dict[str, Any]]:
-            spec = playbook.stage(stage)
-            agent = agents[spec.agent]
-            art = (state.get("artifacts") or {}).get(stage)
-            ref = ArtifactRef.from_dict(art) if art else None
-
-            if d.action == "abort":
-                self._commit_decision(run_id, stage, d, None)
-                self.p.events.set_status(run_id, "aborted")
-                return END_NODE, {"status": "aborted"}
-
-            if d.action == "retry":
-                self._commit_decision(run_id, stage, d, None)
-                return stage, {"failure": None}
-
-            if d.action == "reject":
-                if ref:
-                    self._commit_artifact(run_id, ref, agent.name, agent.sha256, agent.tier)
-                self._commit_decision(run_id, stage, d, ref)
-                fb = {**(state.get("feedback") or {}), stage: d.comments or ""}
-                return stage, {"feedback": fb, "failure": None}
-
-            # approve: the decision must pin exactly the bytes that will be used (rule S4)
-            target = d.edited or ref
-            try:
-                if target is None:
-                    raise StaleApproval("there is no artifact to approve")
-                if d.sha256 != target.sha256:
-                    raise StaleApproval("the approval does not match the artifact shown")
-                self.p.store.verify_pinned(target)
-            except StaleApproval as e:
-                self.p.events.append(
-                    run_id, "atlasai", "gate.approval_rejected", {"stage": stage, "reason": str(e)}
-                )
-                return f"gate_{stage}", {"notice": f"Approval not applied: {e}"}
-            if ref and (d.edited is None or ref.path != d.edited.path):
-                self._commit_artifact(run_id, ref, agent.name, agent.sha256, agent.tier)
-            if d.edited:
-                self._commit_artifact(run_id, d.edited, f"human:{d.decided_by}", None, None)
-            self._commit_decision(run_id, stage, d, target)
-            approved = {**(state.get("approved") or {}), stage: target.to_dict()}
-            update: dict[str, Any] = {
-                "approved": approved,
-                "failure": None,
-                "artifacts": {**(state.get("artifacts") or {}), stage: target.to_dict()},
-            }
-            if next_node == END_NODE:
-                update["status"] = "done"
-                self.p.events.set_status(run_id, "done")
-                self.p.events.append(run_id, "atlasai", "run.finished", {})
-            return next_node, update
-
-        engine = LangGraphEngine(self.db_path, stages, run_stage, apply)
+        run = _RunCtx(run_id, playbook, agents, stages, harness, context_md)
+        engine = LangGraphEngine(
+            self.db_path,
+            stages,
+            lambda stage, state: self._run_stage(run, stage, state),
+            lambda stage, state, d, nxt: self._apply(run, stage, state, d, nxt),
+        )
         self._engines[run_id] = engine
         return engine
+
+    # ================================================================ agent node body
+    def _pinned_inputs(
+        self, run: _RunCtx, stage: str, state: RunState
+    ) -> tuple[dict[str, ArtifactRef], str | None]:
+        """The approved artifacts of earlier stages, each re-checked against its hash (rule S4)."""
+        inputs: dict[str, ArtifactRef] = {}
+        for prev in run.stages[: run.stages.index(stage)]:
+            ref = ArtifactRef.from_dict(state["approved"][prev])
+            try:
+                self.p.store.verify_pinned(ref)
+            except StaleApproval as e:
+                return inputs, str(e)
+            inputs[prev] = ref
+        return inputs, None
+
+    def _run_stage(self, run: _RunCtx, stage: str, state: RunState) -> dict[str, Any]:
+        spec = run.playbook.stage(stage)
+        agent = run.agents[spec.agent]
+        inputs, stale = self._pinned_inputs(run, stage, state)
+        if stale:
+            return {"failure": {"stage": stage, "reason": stale}}
+        ctx = ToolContext(
+            run_id=run.run_id,
+            stage=stage,
+            agent=agent.name,
+            root=self.p.root,
+            inputs=inputs,
+            store=self.p.store,
+            events=self.p.events,
+            search=self.p.search,
+            repo=self.p.repo,
+        )
+        task = HarnessTask(
+            idea=state["idea"],
+            stage=stage,
+            inputs=list(inputs),
+            feedback=(state.get("feedback") or {}).get(stage),
+            project_context=run.context_md,
+        )
+        self.p.events.append(run.run_id, agent.name, "stage.started", {"stage": stage})
+        result = run.harness.run(agent, task, ToolRegistry(agent.tools), ctx)
+        update: dict[str, Any] = {"notice": None}
+        if result.content:
+            # The harness, not the model, writes the file, into the stage's own folder (S5).
+            ref = self.p.store.write(run.run_id, stage, agent.name, spec.agent, result.content)
+            self.p.events.append(
+                run.run_id,
+                agent.name,
+                "artifact.written",
+                {"stage": stage, "path": ref.path, "sha256": ref.sha256, "version": ref.version},
+            )
+            update["artifacts"] = {**(state.get("artifacts") or {}), stage: ref.to_dict()}
+        if result.report:
+            update["verifier"] = {**(state.get("verifier") or {}), stage: result.report.to_dict()}
+        update["failure"] = self._record_outcome(run, stage, agent.name, result)
+        return update
+
+    def _record_outcome(
+        self, run: _RunCtx, stage: str, agent_name: str, result: Any
+    ) -> dict[str, Any] | None:
+        """Log verified/failed and return the failure to put in the state (None when it passed)."""
+        if result.ok:
+            detail = {"stage": stage, "attempts": result.attempts}
+            self.p.events.append(run.run_id, agent_name, "stage.verified", detail)
+            return None
+        failure = {"stage": stage, "reason": result.reason, "attempts": result.attempts}
+        self.p.events.append(run.run_id, agent_name, "stage.failed", failure)
+        return failure
+
+    # ================================================================ apply node body (rule S1)
+    def _apply(
+        self, run: _RunCtx, stage: str, state: RunState, d: GateDecision, next_node: str
+    ) -> tuple[str, dict[str, Any]]:
+        """Post-gate step: the only place a decision causes side effects."""
+        agent = run.agents[run.playbook.stage(stage).agent]
+        art = (state.get("artifacts") or {}).get(stage)
+        ref = ArtifactRef.from_dict(art) if art else None
+
+        if d.action == "abort":
+            self._commit_decision(run.run_id, stage, d, None)
+            self.p.events.set_status(run.run_id, "aborted")
+            return END_NODE, {"status": "aborted"}
+        if d.action == "retry":
+            self._commit_decision(run.run_id, stage, d, None)
+            return stage, {"failure": None}
+        if d.action == "reject":
+            if ref:
+                self._commit_artifact(run.run_id, ref, agent.name, agent.sha256, agent.tier)
+            self._commit_decision(run.run_id, stage, d, ref)
+            fb = {**(state.get("feedback") or {}), stage: d.comments or ""}
+            return stage, {"feedback": fb, "failure": None}
+        return self._apply_approve(run, stage, state, d, ref, next_node)
+
+    @staticmethod
+    def _approval_problem(d: GateDecision, target: ArtifactRef | None) -> str | None:
+        """Why an approval cannot be applied (rule S4), or None when it pins exactly `target`."""
+        if target is None:
+            return "there is no artifact to approve"
+        if d.sha256 != target.sha256:
+            return "the approval does not match the artifact shown"
+        return None
+
+    def _apply_approve(
+        self,
+        run: _RunCtx,
+        stage: str,
+        state: RunState,
+        d: GateDecision,
+        ref: ArtifactRef | None,
+        next_node: str,
+    ) -> tuple[str, dict[str, Any]]:
+        agent = run.agents[run.playbook.stage(stage).agent]
+        target = d.edited or ref  # the decision must pin exactly the bytes that will be used
+        problem = self._approval_problem(d, target)
+        if problem is None and target is not None:
+            try:
+                self.p.store.verify_pinned(target)
+            except StaleApproval as e:
+                problem = str(e)
+        if problem is not None or target is None:
+            self.p.events.append(
+                run.run_id, "atlasai", "gate.approval_rejected", {"stage": stage, "reason": problem}
+            )
+            return f"gate_{stage}", {"notice": f"Approval not applied: {problem}"}
+        if ref and (d.edited is None or ref.path != d.edited.path):
+            self._commit_artifact(run.run_id, ref, agent.name, agent.sha256, agent.tier)
+        if d.edited:
+            self._commit_artifact(run.run_id, d.edited, f"human:{d.decided_by}", None, None)
+        self._commit_decision(run.run_id, stage, d, target)
+        update: dict[str, Any] = {
+            "approved": {**(state.get("approved") or {}), stage: target.to_dict()},
+            "failure": None,
+            "artifacts": {**(state.get("artifacts") or {}), stage: target.to_dict()},
+        }
+        if next_node == END_NODE:
+            update["status"] = "done"
+            self.p.events.set_status(run.run_id, "done")
+            self.p.events.append(run.run_id, "atlasai", "run.finished", {})
+        return next_node, update
 
     # ================================================================ git audit trail
     def _git_ok(self, run_id: str) -> bool:
@@ -434,7 +463,7 @@ class RunService:
             return st
         with self.p.events.lock(run_id):  # interrupted mid-node: continue from the checkpoint
             engine = self._engine(run_id)
-            engine.graph.invoke(None, engine._config(run_id), durability="sync")
+            engine.graph.invoke(None, engine.config(run_id), durability="sync")
             return engine.status(run_id)
 
     def prepare_edit(self, run_id: str, stage: str) -> ArtifactRef:
