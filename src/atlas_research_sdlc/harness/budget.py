@@ -2,18 +2,20 @@
 
 from __future__ import annotations
 
+from atlas_research_sdlc.domain.budget import RAISED_EVENT, USAGE_EVENT, tokens_spent
 from atlas_research_sdlc.domain.errors import BudgetExceeded
 from atlas_research_sdlc.domain.models import ModelReply
-from atlas_research_sdlc.ports import EventStorePort
+from atlas_research_sdlc.ports import EventLogPort
 
 
 class RunBudget:
-    def __init__(self, events: EventStorePort, run_id: str, cap_tokens: int) -> None:
+    def __init__(self, events: EventLogPort, run_id: str, cap_tokens: int) -> None:
         self.events, self.run_id, self.cap = events, run_id, cap_tokens
 
     @property
     def used(self) -> int:
-        return self.events.tokens_used(self.run_id)
+        usage = self.events.events(self.run_id, USAGE_EVENT)
+        return tokens_spent(usage, self.events.events(self.run_id, RAISED_EVENT))
 
     @property
     def remaining(self) -> int:
@@ -36,7 +38,7 @@ class RunBudget:
         self.events.append(
             self.run_id,
             actor,
-            "model.usage",
+            USAGE_EVENT,
             {
                 "model": reply.model_name,
                 "purpose": purpose,
