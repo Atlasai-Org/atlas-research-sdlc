@@ -8,8 +8,11 @@ from atlas_research_sdlc.domain.models import ArtifactRef
 
 
 class ArtifactStorePort(Protocol):
-    def write(self, run_id: str, stage: str, writer: str, owner: str, content: str) -> ArtifactRef:
-        """Write a new version. Raises PolicyViolation unless writer == owner (rule S5)."""
+    def write(self, run_id: str, stage: str, author: str, content: str) -> ArtifactRef:
+        """Write a new version under the run's stage folder. `author` goes in the front matter.
+
+        Which agent may write a stage (rule S5) is checked by the core before this is called.
+        """
         ...
 
     def read(self, ref: ArtifactRef) -> str: ...
