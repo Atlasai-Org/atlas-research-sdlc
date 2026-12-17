@@ -39,3 +39,12 @@ def test_a_call_that_overshoots_the_cap_is_rejected_after_it_is_charged(budget):
     with pytest.raises(BudgetExceeded):
         budget.ensure_within()
     assert budget.used == 150  # the spend stays on record
+
+
+def test_a_raise_logged_before_the_budget_is_built_lowers_the_spend(tmp_path):
+    events = SqliteEventStore(tmp_path / "state.db")
+    RunBudget(events, RUN, cap_tokens=100).charge(reply(100), "a", "chat")
+    events.append(RUN, "human", "budget.raised", {"tokens": 40})
+    budget = RunBudget(events, RUN, cap_tokens=100)  # a new process after the human raised it
+    assert budget.used == 60
+    budget.check()
