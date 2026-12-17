@@ -5,7 +5,7 @@ from pydantic_ai.messages import ModelResponse, TextPart, ToolCallPart
 from pydantic_ai.models.function import FunctionModel
 
 from atlas_research_sdlc.adapters.pydantic_ai_model import PydanticAIModels
-from atlas_research_sdlc.domain.errors import ConfigError
+from atlas_research_sdlc.domain.errors import ConfigError, ModelCallFailed
 from atlas_research_sdlc.domain.models import Message, ToolCall, ToolSpec
 
 
@@ -38,3 +38,12 @@ def test_unknown_tier_or_provider_is_config_error():
         PydanticAIModels({}).model_name("reasoning")
     with pytest.raises(ConfigError):
         PydanticAIModels({"fast": "nosuchprovider:model"}).complete("fast", [Message("user", "x")])
+
+
+def test_a_provider_failure_becomes_model_call_failed():
+    def boom(messages, info):
+        raise TimeoutError("slow")
+
+    port = PydanticAIModels({"fast": "fake"}, {"fast": FunctionModel(boom)})
+    with pytest.raises(ModelCallFailed, match="TimeoutError"):
+        port.complete("fast", [Message("user", "x")])
