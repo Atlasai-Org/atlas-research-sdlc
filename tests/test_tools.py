@@ -75,6 +75,18 @@ def test_refused_paths_match_case_insensitively(name):
     assert is_refused_path(name)
 
 
+@pytest.mark.parametrize(
+    "name", [".env ", ".env.", ".env::$DATA", ".git./config", ".git /config", "KEY.pem:stream"]
+)
+def test_refused_paths_match_windows_name_folding(name):
+    assert is_refused_path(name)
+
+
+def test_ordinary_names_are_not_refused():
+    assert not is_refused_path("src/app.py")
+    assert not is_refused_path("notes/readme.md")
+
+
 def test_fs_read_keeps_only_the_first_bytes_of_a_large_file(ctx):
     (ctx.root / "big.txt").write_text("Z" * (MAX_READ_BYTES * 2))
     out, ok = call(ctx, "fs.read", path="big.txt")
