@@ -15,6 +15,10 @@ class RepoPort(Protocol):
 
     def user_name(self) -> str: ...
 
+    def human_author(self) -> tuple[str, str]:
+        """The (name, email) put on commits that record a human's decision or edit."""
+        ...
+
     def is_ignored(self, path: str) -> bool: ...
 
     def commit_files(

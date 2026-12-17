@@ -28,21 +28,24 @@ from atlas_research_sdlc.domain.models import (
     VerifierReport,
     new_run_id,
 )
-from atlas_research_sdlc.engine.langgraph_engine import END_NODE, LangGraphEngine, RunState
 from atlas_research_sdlc.harness.budget import RunBudget
-from atlas_research_sdlc.harness.harness import AgentHarness, HarnessTask
+from atlas_research_sdlc.harness.harness import AgentHarness, HarnessResult, HarnessTask
 from atlas_research_sdlc.harness.tools import ToolContext, ToolRegistry
 from atlas_research_sdlc.harness.verifiers import run_verifiers
 from atlas_research_sdlc.ports import (
+    END_NODE,
     ArtifactStorePort,
+    EngineFactory,
     EngineStatus,
     Event,
     EventStorePort,
     ModelPort,
     RepoPort,
     RunRecord,
+    RunState,
     SearchPort,
     TracePort,
+    WorkflowEngine,
 )
 
 from . import catalog
@@ -60,6 +63,7 @@ class Ports:
     trace: TracePort
     search: SearchPort
     repo: RepoPort
+    engine_factory: EngineFactory
 
 
 @dataclass
@@ -78,7 +82,7 @@ class RunService:
     def __init__(self, ports: Ports, config_text: str | None = None) -> None:
         self.p = ports
         self.config_text = config_text
-        self._engines: dict[str, LangGraphEngine] = {}
+        self._engines: dict[str, WorkflowEngine] = {}
         self._models: dict[str, ModelPort] = {}
 
     # ================================================================ helpers
@@ -90,10 +94,9 @@ class RunService:
         return f"atlasai/{run_id}"
 
     def _human(self) -> tuple[str, str]:
-        human = getattr(self.p.repo, "human_author", None)
-        return human() if human else (self.p.repo.user_name(), "human@localhost")
+        return self.p.repo.human_author()
 
-    def _engine(self, run_id: str) -> LangGraphEngine:
+    def _engine(self, run_id: str) -> WorkflowEngine:
         if run_id in self._engines:
             return self._engines[run_id]
         record = self.p.events.get_run(run_id)
@@ -113,7 +116,7 @@ class RunService:
         harness = AgentHarness(model, self.p.trace, budget, config.limits)
 
         run = _RunCtx(run_id, playbook, agents, stages, harness, context_md)
-        engine = LangGraphEngine(
+        engine = self.p.engine_factory(
             self.db_path,
             stages,
             lambda stage, state: self._run_stage(run, stage, state),
@@ -142,7 +145,9 @@ class RunService:
         agent = run.agents[spec.agent]
         inputs, stale = self._pinned_inputs(run, stage, state)
         if stale:
-            return {"failure": {"stage": stage, "reason": stale}}
+            failure = {"stage": stage, "reason": stale}
+            self.p.events.append(run.run_id, agent.name, "stage.failed", failure)
+            return {"failure": failure, "notice": None}
         ctx = ToolContext(
             run_id=run.run_id,
             stage=stage,
@@ -180,7 +185,7 @@ class RunService:
         return update
 
     def _record_outcome(
-        self, run: _RunCtx, stage: str, agent_name: str, result: Any
+        self, run: _RunCtx, stage: str, agent_name: str, result: HarnessResult
     ) -> dict[str, Any] | None:
         """Log verified/failed and return the failure to put in the state (None when it passed)."""
         if result.ok:
@@ -412,38 +417,43 @@ class RunService:
         return st
 
     def reconcile(self, run_id: str) -> EngineStatus | None:
-        """Replay a logged decision whose checkpoint never landed (crash between steps, rule S8)."""
-        applied = {
-            e.detail.get("decision_id")
-            for e in self.p.events.events(run_id, "gate.decision.applied")
-        }
-        pending = [
-            e
-            for e in self.p.events.events(run_id, "gate.decision")
-            if e.detail.get("decision_id") not in applied
-        ]
-        if not pending:
-            return None
-        last = pending[-1]
-        st = self.status(run_id)
-        shown = last.detail.get("shown_sha256")
-        same_gate = (
-            st.pending is not None
-            and st.pending.stage == last.detail.get("stage")
-            and (st.pending.artifact.sha256 if st.pending.artifact else None) == shown
-        )
-        detail = {k: v for k, v in last.detail.items() if k != "shown_sha256"}
-        if not same_gate:
-            # The checkpoint already moved past that gate; mark the decision as applied.
-            self.p.events.append(
-                run_id,
-                "atlasai",
-                "gate.decision.applied",
-                {"decision_id": detail.get("decision_id"), "reconciled": "noop"},
-            )
-            return None
-        decision = GateDecision.from_dict(detail)
+        """Replay a logged decision whose checkpoint never landed (crash between steps, rule S8).
+
+        The whole check-then-act runs under the run lock. Without it, another process could be
+        half-way through `decide()` (decision logged, not yet applied), and we would replay that
+        decision into whatever gate the graph has since reached. The lock is re-entrant.
+        """
         with self.p.events.lock(run_id):
+            applied = {
+                e.detail.get("decision_id")
+                for e in self.p.events.events(run_id, "gate.decision.applied")
+            }
+            pending = [
+                e
+                for e in self.p.events.events(run_id, "gate.decision")
+                if e.detail.get("decision_id") not in applied
+            ]
+            if not pending:
+                return None
+            last = pending[-1]
+            st = self.status(run_id)
+            shown = last.detail.get("shown_sha256")
+            same_gate = (
+                st.pending is not None
+                and st.pending.stage == last.detail.get("stage")
+                and (st.pending.artifact.sha256 if st.pending.artifact else None) == shown
+            )
+            detail = {k: v for k, v in last.detail.items() if k != "shown_sha256"}
+            if not same_gate:
+                # The checkpoint already moved past that gate; mark the decision as applied.
+                self.p.events.append(
+                    run_id,
+                    "atlasai",
+                    "gate.decision.applied",
+                    {"decision_id": detail.get("decision_id"), "reconciled": "noop"},
+                )
+                return None
+            decision = GateDecision.from_dict(detail)
             st = self._engine(run_id).resume(run_id, decision)
             self.p.events.append(
                 run_id,
@@ -451,20 +461,18 @@ class RunService:
                 "gate.decision.applied",
                 {"decision_id": decision.decision_id, "reconciled": "replayed"},
             )
-        return st
+            return st
 
     def resume(self, run_id: str) -> EngineStatus:
         """Continue a run: reconcile first, then re-run a node that crashed, if any."""
-        replayed = self.reconcile(run_id)
-        if replayed is not None:
-            return replayed
-        st = self.status(run_id)
-        if st.pending or st.finished:
-            return st
-        with self.p.events.lock(run_id):  # interrupted mid-node: continue from the checkpoint
-            engine = self._engine(run_id)
-            engine.graph.invoke(None, engine.config(run_id), durability="sync")
-            return engine.status(run_id)
+        with self.p.events.lock(run_id):  # one lock around reconcile, status and continue
+            replayed = self.reconcile(run_id)
+            if replayed is not None:
+                return replayed
+            st = self.status(run_id)
+            if st.pending or st.finished:
+                return st
+            return self._engine(run_id).continue_run(run_id)  # interrupted mid-node
 
     def prepare_edit(self, run_id: str, stage: str) -> ArtifactRef:
         st = self.status(run_id)
