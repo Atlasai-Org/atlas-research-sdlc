@@ -17,6 +17,7 @@ from atlas_research_sdlc.ports import ArtifactStorePort, EventStorePort, RepoPor
 from atlas_research_sdlc.utils.content_guard import as_untrusted, is_refused_path
 
 MAX_READ_BYTES = 60_000
+MAX_SEARCH_RESULTS = 10
 
 
 @dataclass
@@ -55,27 +56,44 @@ def _artifacts_read(args: dict[str, Any], ctx: ToolContext) -> str:
     return ctx.store.read(ref)
 
 
+def _resolve_in_project(rel: str, ctx: ToolContext) -> tuple[Path, str]:
+    """Resolve `rel` and return (real path, its path relative to the root).
+
+    The refusal and gitignore checks must also run on the resolved path, otherwise a symlink
+    inside the project that points at `.env` would pass them (rule S3).
+    """
+    root = ctx.root.resolve()
+    path = (root / rel).resolve()
+    if not path.is_relative_to(root):
+        raise PolicyViolation(f"'{rel}' is outside the project")
+    real_rel = path.relative_to(root).as_posix()
+    for candidate in {rel, real_rel}:
+        if candidate != "." and is_refused_path(candidate):
+            raise PolicyViolation(f"reading '{rel}' is not allowed")
+    return path, real_rel
+
+
 def _fs_read(args: dict[str, Any], ctx: ToolContext) -> str:
     rel = str(args.get("path", ""))
-    if is_refused_path(rel):
-        raise PolicyViolation(f"reading '{rel}' is not allowed")
-    path = (ctx.root / rel).resolve()
-    if not path.is_relative_to(ctx.root.resolve()):
-        raise PolicyViolation(f"'{rel}' is outside the project")
-    if ctx.repo and ctx.repo.is_repo() and ctx.repo.is_ignored(rel):
-        raise PolicyViolation(f"'{rel}' is gitignored, so it is not readable by agents")
+    path, real_rel = _resolve_in_project(rel, ctx)
+    if ctx.repo and ctx.repo.is_repo():
+        for candidate in {rel, real_rel}:
+            if ctx.repo.is_ignored(candidate):
+                raise PolicyViolation(f"'{rel}' is gitignored, so it is not readable by agents")
     if not path.is_file():
         return f"'{rel}' is not a file"
-    data = path.read_bytes()[:MAX_READ_BYTES]
+    with path.open("rb") as f:
+        data = f.read(MAX_READ_BYTES)  # read only what is kept, not the whole file
     return as_untrusted(f"file:{rel}", data.decode("utf-8", errors="replace"))
 
 
 def _fs_list(args: dict[str, Any], ctx: ToolContext) -> str:
     rel = str(args.get("path", ".")) or "."
-    if rel != "." and is_refused_path(rel):
-        raise PolicyViolation(f"listing '{rel}' is not allowed")
-    path = (ctx.root / rel).resolve()
-    if not path.is_relative_to(ctx.root.resolve()) or not path.is_dir():
+    try:
+        path, _ = _resolve_in_project(rel, ctx)
+    except PolicyViolation:
+        raise PolicyViolation(f"listing '{rel}' is not allowed") from None
+    if not path.is_dir():
         return f"'{rel}' is not a directory in the project"
     names = sorted(
         p.name + ("/" if p.is_dir() else "")
@@ -96,7 +114,8 @@ def _web_search(args: dict[str, Any], ctx: ToolContext) -> str:
     if not ctx.search.configured:
         return "Web search is not configured for this project. Say so in your output."
     query = str(args.get("query", ""))
-    hits = ctx.search.search(query, int(args.get("max_results", 5)))
+    max_results = max(1, min(int(args.get("max_results", 5)), MAX_SEARCH_RESULTS))
+    hits = ctx.search.search(query, max_results)
     ctx.events.append(
         ctx.run_id, ctx.agent, "search.results", {"query": query, "urls": [h.url for h in hits]}
     )
