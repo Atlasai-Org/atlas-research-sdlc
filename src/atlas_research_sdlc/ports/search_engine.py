@@ -13,7 +13,7 @@ class SearchHit:
     snippet: str = ""
 
 
-class SearchPort(Protocol):
+class SearchEnginePort(Protocol):
     configured: bool
 
     def search(self, query: str, max_results: int = 5) -> list[SearchHit]: ...

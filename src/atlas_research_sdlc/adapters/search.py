@@ -1,4 +1,4 @@
-"""SearchPort adapters. v0.0.1 day 1 ships only the 'none' adapter; Tavily arrives on day 2."""
+"""Web-search adapters. v0.0.1 day 1 ships only the "none" adapter; Tavily arrives on day 2."""
 
 from __future__ import annotations
 

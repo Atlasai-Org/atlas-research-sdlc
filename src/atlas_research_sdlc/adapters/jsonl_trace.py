@@ -1,4 +1,4 @@
-"""TracePort as one JSONL file per run in .atlasai/traces/, shaped like OpenTelemetry spans.
+"""TracerPort as one JSONL file per run in .atlasai/traces/, shaped like OpenTelemetry spans.
 
 Attribute names follow the OpenTelemetry GenAI conventions (gen_ai.request.model,
 gen_ai.usage.input_tokens, ...) so a later exporter can send the same records to Langfuse or

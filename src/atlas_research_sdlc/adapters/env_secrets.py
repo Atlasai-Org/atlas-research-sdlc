@@ -1,4 +1,4 @@
-"""SecretsPort backed by environment variables (a keychain adapter can come later)."""
+"""SecretStorePort backed by environment variables (a keychain adapter can come later)."""
 
 from __future__ import annotations
 
