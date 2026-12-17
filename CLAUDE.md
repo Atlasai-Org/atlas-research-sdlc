@@ -54,7 +54,11 @@ Use the tracker's ticket number (GitHub Issue number for now) as `<ticket-id>`.
 
 - Python 3.11+, managed with `uv`. Package `atlas-research-sdlc`, import `atlas_research_sdlc`,
   command `atlasai`. Use "atlasai" (not "atlas") for files, CLI and config names.
-- Before opening a PR, run: `uv run ruff check . && uv run ruff format --check . && uv run pytest`.
+- Before opening a PR, run:
+  `uv run ruff check . && uv run ruff format --check . && uv run mypy && uv run lint-imports && uv run pytest`.
+- `lint-imports` enforces the hexagonal layers (see `[tool.importlinter]` in `pyproject.toml`).
+- Code review follows [`REVIEW.md`](REVIEW.md): the rubric and severity scale that the Claude
+  review workflow uses. Write code that would pass it.
 - Code follows hexagonal architecture: `domain/` has no I/O, `ports/` holds the interfaces,
   `adapters/` implement them, and `app/wiring.py` is the only place the two meet.
 - The design lives in `knowledge-base/`. A change to a knowledge-base document bumps its

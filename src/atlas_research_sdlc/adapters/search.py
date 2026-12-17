@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from atlas_research_sdlc.domain.errors import SearchUnavailable
 from atlas_research_sdlc.ports import SearchHit
 
 
@@ -11,8 +12,12 @@ class NoSearch:
 
     configured = False
 
-    def search(self, query: str, max_results: int = 5) -> list[SearchHit]:
+    def search(
+        self,
+        query: str,  # noqa: ARG002  (port signature)
+        max_results: int = 5,  # noqa: ARG002  (port signature)
+    ) -> list[SearchHit]:
         return []
 
-    def fetch(self, url: str) -> str:
-        raise RuntimeError("web search is not configured")
+    def fetch(self, url: str) -> str:  # noqa: ARG002  (port signature)
+        raise SearchUnavailable("web search is not configured")

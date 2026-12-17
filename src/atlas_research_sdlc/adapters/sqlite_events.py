@@ -60,6 +60,7 @@ class SqliteEventStore:
         self.db.execute("PRAGMA journal_mode=WAL")
         self.db.execute("PRAGMA busy_timeout=5000")
         self.db.executescript(_SCHEMA)
+        self._held: dict[str, int] = {}  # run_id -> nesting depth, for locks held by this process
 
     # ------------------------------------------------------------ runs
     def next_sequence(self) -> int:
@@ -153,32 +154,46 @@ class SqliteEventStore:
         return {p: c for p, c in rows}
 
     # ------------------------------------------------------------ locks
+    def _claim(self, run_id: str, host: str, pid: int) -> None:
+        """Take the lock row, or raise RunLocked if a live process on another host/pid has it."""
+        row = self.db.execute(
+            "SELECT pid, host FROM atlasai_locks WHERE run_id=?", (run_id,)
+        ).fetchone()
+        if row:
+            held_pid, held_host = row
+            if held_host != host or (held_pid != pid and _pid_alive(held_pid)):
+                raise RunLocked(
+                    f"{run_id} is in use by process {held_pid} on {held_host}. "
+                    "Wait for it to finish, or delete the lock if that process is gone."
+                )
+        self.db.execute(
+            "INSERT OR REPLACE INTO atlasai_locks VALUES (?,?,?,?)", (run_id, pid, host, _now())
+        )
+
     @contextmanager
     def lock(self, run_id: str) -> Iterator[None]:
+        # Re-entrant inside one process: a nested `with lock(run)` only counts up, and the row is
+        # deleted when the outermost block exits, so the inner exit cannot free the outer lock.
+        if self._held.get(run_id, 0) > 0:
+            self._held[run_id] += 1
+            try:
+                yield
+            finally:
+                self._held[run_id] -= 1
+            return
         host, pid = socket.gethostname(), os.getpid()
         self.db.execute("BEGIN IMMEDIATE")
         try:
-            row = self.db.execute(
-                "SELECT pid, host FROM atlasai_locks WHERE run_id=?", (run_id,)
-            ).fetchone()
-            if row:
-                held_pid, held_host = row
-                stale = held_host == host and (held_pid == pid or not _pid_alive(held_pid))
-                if not stale:
-                    raise RunLocked(
-                        f"{run_id} is in use by process {held_pid} on {held_host}. "
-                        "Wait for it to finish, or delete the lock if that process is gone."
-                    )
-            self.db.execute(
-                "INSERT OR REPLACE INTO atlasai_locks VALUES (?,?,?,?)", (run_id, pid, host, _now())
-            )
+            self._claim(run_id, host, pid)
             self.db.execute("COMMIT")
         except BaseException:
             self.db.execute("ROLLBACK")
             raise
+        self._held[run_id] = 1
         try:
             yield
         finally:
+            del self._held[run_id]
             self.db.execute("DELETE FROM atlasai_locks WHERE run_id=? AND pid=?", (run_id, pid))
 
     def close(self) -> None:

@@ -64,7 +64,7 @@ def test_mask_and_refused_paths():
 
 
 def test_gate_view_sanitizer():
-    text = "ok\x1b[31mred\x1b[0m [https://good.com](https://evil.com) <!-- hidden --> a​b"
+    text = "ok\x1b[31mred\x1b[0m [https://good.com](https://evil.com) <!-- hidden --> a\u200bb"
     clean, warnings = sanitize_for_terminal(text)
     assert "\x1b" not in clean
     joined = " ".join(warnings)
