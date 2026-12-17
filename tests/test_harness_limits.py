@@ -11,7 +11,7 @@ from atlas_research_sdlc.adapters.jsonl_trace import JsonlTrace
 from atlas_research_sdlc.adapters.search import NoSearch
 from atlas_research_sdlc.adapters.sqlite_events import SqliteEventStore
 from atlas_research_sdlc.config import LimitsCfg
-from atlas_research_sdlc.domain.errors import ConfigError
+from atlas_research_sdlc.domain.errors import ConfigError, ModelCallFailed
 from atlas_research_sdlc.domain.models import ModelReply, ToolCall
 from atlas_research_sdlc.harness.budget import RunBudget
 from atlas_research_sdlc.harness.harness import AgentHarness, HarnessTask
@@ -116,3 +116,28 @@ def test_a_config_error_from_the_model_is_raised_once_not_retried(parts):
     with pytest.raises(ConfigError):
         h.run(AGENT, TASK, ToolRegistry(AGENT.tools), ctx)
     assert BrokenModel.calls == 1
+
+
+def test_a_failed_model_request_is_a_failed_attempt_and_a_bug_is_not_swallowed(parts):
+    class FlakyModel:
+        def __init__(self, error):
+            self.error, self.calls = error, 0
+
+        def complete(self, tier, messages, tools=(), *, timeout_s=None):
+            self.calls += 1
+            raise self.error
+
+        def model_name(self, tier):
+            return "flaky"
+
+    network = FlakyModel(ModelCallFailed("TimeoutError: slow"))
+    h, ctx = harness(parts, network)
+    result = h.run(AGENT, TASK, ToolRegistry(AGENT.tools), ctx)
+    assert not result.ok and "model call failed" in result.reason
+    assert network.calls == LimitsCfg().max_attempts  # retried, then an honest failure
+
+    bug = FlakyModel(KeyError("a bug in our own code"))
+    h, ctx = harness(parts, bug)
+    with pytest.raises(KeyError):
+        h.run(AGENT, TASK, ToolRegistry(AGENT.tools), ctx)
+    assert bug.calls == 1  # not retried and not hidden as "model call failed"

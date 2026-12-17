@@ -17,6 +17,7 @@ from atlas_research_sdlc.domain.budget import RAISED_EVENT, USAGE_EVENT, tokens_
 from atlas_research_sdlc.domain.errors import (
     ConcurrentWrite,
     PolicyViolation,
+    RunExists,
     RunLocked,
     SearchUnavailable,
     StaleApproval,
@@ -154,3 +155,14 @@ def test_trace_spans_nest_and_mask(tmp_path):
     inner, outer = lines
     assert inner["parent_span_id"] == outer["span_id"]
     assert leaked not in json.dumps(lines) and outer["attributes"]["x"] == "key ***"
+
+
+def test_a_duplicate_run_is_a_domain_error_and_the_sequence_is_read_from_the_id(tmp_path):
+    ev = SqliteEventStore(tmp_path / "state.db")
+    record = RunRecord("run-0007-abcd", "demo", "idea", 1, "running", "now")
+    ev.create_run(record)
+    assert ev.next_sequence() == 8
+    with pytest.raises(RunExists):
+        ev.create_run(record)
+    with pytest.raises(ValueError, match="not a run id"):
+        ev.create_run(RunRecord("oddly-named", "demo", "idea", 1, "running", "now"))

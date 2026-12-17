@@ -39,3 +39,11 @@ class ConcurrentWrite(AtlasError):
 
 class SearchUnavailable(AtlasError):
     """Web search or fetch was asked for but no search provider is configured."""
+
+
+class ModelCallFailed(AtlasError):
+    """A model request failed (network, rate limit, provider error). Worth another attempt."""
+
+
+class RunExists(AtlasError):
+    """A run with that ID is already recorded."""
