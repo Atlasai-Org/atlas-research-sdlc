@@ -27,9 +27,11 @@ from atlas_research_sdlc.domain.models import (
     RUN_SCHEMA_VERSION,
     AgentSpec,
     ArtifactRef,
+    Event,
     GateDecision,
     Message,
     Playbook,
+    RunRecord,
     VerifierReport,
     new_run_id,
 )
@@ -42,13 +44,14 @@ from atlas_research_sdlc.ports import (
     ArtifactStorePort,
     EngineFactory,
     EngineStatus,
-    Event,
-    EventStorePort,
+    EventLogPort,
     ModelPort,
     RepositoryPort,
-    RunRecord,
+    RunLockPort,
+    RunRegistryPort,
     RunState,
     SearchEnginePort,
+    SnapshotPort,
     TracerPort,
     WorkflowEngine,
 )
@@ -64,7 +67,10 @@ class Ports:
     model: ModelPort  # tiers from the current atlasai.yaml (used by `ask`)
     model_factory: Callable[[dict[str, str]], ModelPort]  # tiers from a run's snapshot (S5)
     store: ArtifactStorePort
-    events: EventStorePort
+    runs: RunRegistryPort
+    events: EventLogPort
+    snapshots: SnapshotPort
+    locks: RunLockPort
     trace: TracerPort
     search: SearchEnginePort
     repo: RepositoryPort
@@ -104,7 +110,7 @@ class RunService:
     def _engine(self, run_id: str) -> WorkflowEngine:
         if run_id in self._engines:
             return self._engines[run_id]
-        record = self.p.events.get_run(run_id)
+        record = self.p.runs.get_run(run_id)
         if record.schema_version != RUN_SCHEMA_VERSION:
             # Rule S7: never resume a graph whose shape this version does not understand.
             raise SchemaMismatch(
@@ -112,7 +118,7 @@ class RunService:
                 f"uses v{RUN_SCHEMA_VERSION}. Finish it with the version that started it, or start "
                 "a new run."
             )
-        snap = self.p.events.load_snapshot(run_id)
+        snap = self.p.snapshots.load_snapshot(run_id)
         config, playbook, agents, context_md = catalog.load_snapshot(snap)
         stages = [s.name for s in playbook.stages]
         budget = RunBudget(self.p.events, run_id, config.budget.per_run_tokens)
@@ -222,7 +228,7 @@ class RunService:
 
         if d.action == "abort":
             self._commit_decision(run.run_id, stage, d, None)
-            self.p.events.set_status(run.run_id, "aborted")
+            self.p.runs.set_status(run.run_id, "aborted")
             return END_NODE, {"status": "aborted"}
         if d.action == "retry":
             self._commit_decision(run.run_id, stage, d, None)
@@ -278,7 +284,7 @@ class RunService:
         }
         if next_node == END_NODE:
             update["status"] = "done"
-            self.p.events.set_status(run.run_id, "done")
+            self.p.runs.set_status(run.run_id, "done")
             self.p.events.append(run.run_id, "atlasai", "run.finished", {})
         return next_node, update
 
@@ -315,7 +321,7 @@ class RunService:
         who = self._human() if human else (AGENT_AUTHOR_NAME, AGENT_AUTHOR_EMAIL)
         self.p.repo.commit_files(
             self._branch(run_id),
-            self.p.events.get_run(run_id).base_commit,
+            self.p.runs.get_run(run_id).base_commit,
             {ref.path: data},
             msg,
             who,
@@ -344,7 +350,7 @@ class RunService:
         comments = f"\n\n{d.comments}" if d.comments else ""
         self.p.repo.commit_files(
             self._branch(run_id),
-            self.p.events.get_run(run_id).base_commit,
+            self.p.runs.get_run(run_id).base_commit,
             {record_path: body},
             f"{subject}{comments}\n\n" + "\n".join(trailers),
             self._human(),
@@ -356,9 +362,9 @@ class RunService:
         if self.config_text is None:
             raise AtlasError("no atlasai.yaml loaded")
         snap = catalog.build_snapshot(self.p.root, self.config_text, playbook)
-        run_id = new_run_id(self.p.events.next_sequence())
+        run_id = new_run_id(self.p.runs.next_sequence())
         base = self.p.repo.head_commit() if self.p.repo.is_repo() else None
-        self.p.events.create_run(
+        self.p.runs.create_run(
             RunRecord(
                 run_id,
                 playbook,
@@ -369,14 +375,14 @@ class RunService:
                 base,
             )
         )
-        self.p.events.save_snapshot(run_id, snap)
+        self.p.snapshots.save_snapshot(run_id, snap)
         self.p.events.append(
             run_id,
             self._human()[0],
             "run.started",
             {"playbook": playbook, "idea": idea, "base_commit": base},
         )
-        with self.p.events.lock(run_id):
+        with self.p.locks.lock(run_id):
             st = self._engine(run_id).start(
                 run_id,
                 {
@@ -398,7 +404,7 @@ class RunService:
         return self._engine(run_id).status(run_id)
 
     def decide(self, run_id: str, decision: GateDecision) -> EngineStatus:
-        with self.p.events.lock(run_id):
+        with self.p.locks.lock(run_id):
             engine = self._engine(run_id)
             st = engine.status(run_id)
             if not st.pending or st.pending.stage != decision.stage:
@@ -438,7 +444,7 @@ class RunService:
         half-way through `decide()` (decision logged, not yet applied), and we would replay that
         decision into whatever gate the graph has since reached. The lock is re-entrant.
         """
-        with self.p.events.lock(run_id):
+        with self.p.locks.lock(run_id):
             applied = {
                 e.detail.get("decision_id")
                 for e in self.p.events.events(run_id, "gate.decision.applied")
@@ -480,7 +486,7 @@ class RunService:
 
     def resume(self, run_id: str) -> EngineStatus:
         """Continue a run: reconcile first, then re-run a node that crashed, if any."""
-        with self.p.events.lock(run_id):  # one lock around reconcile, status and continue
+        with self.p.locks.lock(run_id):  # one lock around reconcile, status and continue
             replayed = self.reconcile(run_id)
             if replayed is not None:
                 return replayed
@@ -499,7 +505,7 @@ class RunService:
         self, run_id: str, stage: str, ref: ArtifactRef
     ) -> tuple[ArtifactRef, VerifierReport]:
         """Re-run the agent's verifier on a human edit, so its result is shown before approval."""
-        snap = self.p.events.load_snapshot(run_id)
+        snap = self.p.snapshots.load_snapshot(run_id)
         _, playbook, agents, _ = catalog.load_snapshot(snap)
         ref = self.p.store.rehash(ref)
         text = self.p.store.read(ref)
@@ -516,15 +522,16 @@ class RunService:
         self.p.events.append(run_id, self._human()[0], "budget.raised", {"tokens": tokens})
 
     def tokens(self, run_id: str) -> tuple[int, int]:
-        snap = self.p.events.load_snapshot(run_id)
+        snap = self.p.snapshots.load_snapshot(run_id)
         config, *_ = catalog.load_snapshot(snap)
-        return self.p.events.tokens_used(run_id), config.budget.per_run_tokens
+        cap = config.budget.per_run_tokens
+        return RunBudget(self.p.events, run_id, cap).used, cap
 
     def runs(self) -> list[RunRecord]:
-        return self.p.events.list_runs()
+        return self.p.runs.list_runs()
 
     def log(self, run_id: str) -> list[Event]:
-        self.p.events.get_run(run_id)
+        self.p.runs.get_run(run_id)
         return self.p.events.events(run_id)
 
     def human_name(self) -> str:

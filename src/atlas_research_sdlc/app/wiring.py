@@ -21,12 +21,16 @@ from atlas_research_sdlc.engine.langgraph_engine import LangGraphEngine
 def build_service(root: Path, model_overrides: Mapping[str, Any] | None = None) -> RunService:
     config, text = load_config(root)
     secrets = EnvSecrets(config.secret_env)
+    state = SqliteEventStore(root / STATE_DIR / "state.db")  # one file behind four ports
     ports = Ports(
         root=root,
         model=PydanticAIModels(config.models, model_overrides),
         model_factory=lambda tiers: PydanticAIModels(tiers, model_overrides),
         store=FsArtifactStore(root),
-        events=SqliteEventStore(root / STATE_DIR / "state.db"),
+        runs=state,
+        events=state,
+        snapshots=state,
+        locks=state,
         trace=JsonlTrace(root / STATE_DIR / "traces", secrets.known_values),
         search=NoSearch(),
         repo=GitRepo(root),

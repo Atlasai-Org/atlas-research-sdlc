@@ -40,7 +40,7 @@ def test_pause_restart_finish(project):
     st = approve(svc2, run_id, st)
     assert st.finished and not st.aborted
     assert set(st.values["approved"]) == {"brief", "outline"}
-    assert svc2.p.events.get_run(run_id).status == "done"
+    assert svc2.p.runs.get_run(run_id).status == "done"
 
 
 def test_reject_reruns_agent_with_feedback(project):
@@ -66,7 +66,7 @@ def test_abort(project):
     run_id, st = svc.start("demo", "idea")
     st = svc.decide(run_id, GateDecision("abort", "brief", "Test Human"))
     assert st.finished and st.aborted
-    assert svc.p.events.get_run(run_id).status == "aborted"
+    assert svc.p.runs.get_run(run_id).status == "aborted"
 
 
 def test_run_ids_are_unique_and_sequenced(project):
@@ -102,7 +102,7 @@ def test_only_the_stage_owner_may_write_its_artifact(project):
     """S5: the core refuses an artifact from any agent the playbook does not name for the stage."""
     svc = service(project, Script())
     run_id, _ = svc.start("demo", "Meeting notes to tickets")
-    _, playbook, _, _ = catalog.load_snapshot(svc.p.events.load_snapshot(run_id))
+    _, playbook, _, _ = catalog.load_snapshot(svc.p.snapshots.load_snapshot(run_id))
     run = SimpleNamespace(run_id=run_id, playbook=playbook)
     with pytest.raises(PolicyViolation):
         svc._write_artifact(run, "brief", "planner", "x")
