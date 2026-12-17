@@ -115,9 +115,10 @@ def test_raising_the_budget_lowers_the_spend_the_cap_check_sees(project):
     """The event `raise_budget` writes is the one `RunBudget` subtracts, so a raise takes effect."""
     svc = service(project, Script())
     run_id, _ = svc.start("demo", "Meeting notes to tickets")
+    spent_by_the_first_stage, cap = svc.tokens(run_id)
     svc.p.events.append(run_id, "scribe", USAGE_EVENT, {"total_tokens": 500})
-    used_before, cap = svc.tokens(run_id)
-    assert used_before == 500  # the usage event is counted, so the drop below is a real raise
+    used_before, _ = svc.tokens(run_id)
+    assert used_before == spent_by_the_first_stage + 500  # the usage event is counted
     svc.raise_budget(run_id, 200)
     used_after, cap_after = svc.tokens(run_id)
     assert used_after == used_before - 200
