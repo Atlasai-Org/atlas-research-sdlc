@@ -10,6 +10,7 @@ from langgraph.graph import END
 from pydantic_ai.messages import ModelResponse, TextPart
 
 from atlas_research_sdlc.app import catalog
+from atlas_research_sdlc.domain.budget import USAGE_EVENT
 from atlas_research_sdlc.domain.errors import PolicyViolation
 from atlas_research_sdlc.domain.models import GateDecision, sha256_bytes
 from atlas_research_sdlc.ports import END_NODE
@@ -114,8 +115,9 @@ def test_raising_the_budget_lowers_the_spend_the_cap_check_sees(project):
     """The event `raise_budget` writes is the one `RunBudget` subtracts, so a raise takes effect."""
     svc = service(project, Script())
     run_id, _ = svc.start("demo", "Meeting notes to tickets")
-    svc.p.events.append(run_id, "scribe", "model.usage", {"total_tokens": 500})
+    svc.p.events.append(run_id, "scribe", USAGE_EVENT, {"total_tokens": 500})
     used_before, cap = svc.tokens(run_id)
+    assert used_before == 500  # the usage event is counted, so the drop below is a real raise
     svc.raise_budget(run_id, 200)
     used_after, cap_after = svc.tokens(run_id)
     assert used_after == used_before - 200
