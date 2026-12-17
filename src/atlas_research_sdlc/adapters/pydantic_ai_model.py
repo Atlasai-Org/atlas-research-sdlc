@@ -57,8 +57,9 @@ def to_pydantic_messages(messages: Sequence[Message]) -> list[ModelMessage]:
             parts: list[Any] = []
             if m.content:
                 parts.append(TextPart(content=m.content))
-            for c in m.tool_calls:
-                parts.append(ToolCallPart(tool_name=c.name, args=c.args, tool_call_id=c.id))
+            parts.extend(
+                ToolCallPart(tool_name=c.name, args=c.args, tool_call_id=c.id) for c in m.tool_calls
+            )
             out.append(ModelResponse(parts=parts))
     flush()
     return out
