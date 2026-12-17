@@ -16,7 +16,7 @@ from atlas_research_sdlc.app.service import RunService
 from atlas_research_sdlc.app.wiring import build_service
 from atlas_research_sdlc.domain.errors import AtlasError
 from atlas_research_sdlc.domain.models import GateDecision, sha256_bytes
-from atlas_research_sdlc.ports import EngineStatus
+from atlas_research_sdlc.ports import EngineStatus, GatePrompt
 from atlas_research_sdlc.utils.content_guard import sanitize_for_terminal
 
 app = typer.Typer(
@@ -99,41 +99,58 @@ def _edit_flow(svc: RunService, run_id: str, stage: str) -> GateDecision | None:
     )
 
 
+class _Quit(Exception):
+    pass
+
+
+def _ask(svc: RunService, run_id: str, g: GatePrompt, shown: bytes | None) -> GateDecision | None:
+    """Prompt once. Returns a decision, or None when nothing was decided (typo, declined).
+
+    Raises _Quit when the user chooses to stop and come back later.
+    """
+    who = svc.human_name()
+    if g.kind == "review":
+        choice = typer.prompt("[a]pprove, [r]eject, [e]dit, a[b]ort, [q]uit", default="q")
+    else:
+        opts = (
+            "[r]etry, [e]dit it yourself, a[b]ort, [q]uit"
+            if g.artifact
+            else "[r]etry, a[b]ort, [q]uit"
+        )
+        choice = typer.prompt(opts, default="q")
+    choice = choice.strip().lower()[:1]
+    if choice == "q":
+        raise _Quit
+    if choice == "b":
+        confirmed = typer.confirm("Abort this run?")
+        return GateDecision(action="abort", stage=g.stage, decided_by=who) if confirmed else None
+    if choice == "a" and g.kind == "review" and shown is not None:
+        # The approval pins the exact bytes you just saw (rule S4).
+        return GateDecision(
+            action="approve", stage=g.stage, decided_by=who, sha256=sha256_bytes(shown)
+        )
+    if choice == "r" and g.kind == "review":
+        comments = typer.prompt("What should change?")
+        return GateDecision(action="reject", stage=g.stage, decided_by=who, comments=comments)
+    if choice == "r":
+        return GateDecision(action="retry", stage=g.stage, decided_by=who)
+    if choice == "e" and g.artifact:
+        return _edit_flow(svc, run_id, g.stage)
+    typer.secho(f"unknown choice '{choice}' for this gate", fg="yellow")
+    return None
+
+
 def _drive(svc: RunService, run_id: str, st: EngineStatus, no_input: bool) -> None:
     while st.pending and not no_input:
         g = st.pending
         shown = _show_gate(svc, run_id, st)
-        who = svc.human_name()
-        if g.kind == "review":
-            choice = typer.prompt("[a]pprove, [r]eject, [e]dit, a[b]ort, [q]uit", default="q")
-        else:
-            opts = (
-                "[r]etry, [e]dit it yourself, a[b]ort, [q]uit"
-                if g.artifact
-                else "[r]etry, a[b]ort, [q]uit"
-            )
-            choice = typer.prompt(opts, default="q")
-        choice = choice.strip().lower()[:1]
-        d: GateDecision | None = None
-        if choice == "q":
+        decision = None
+        try:
+            while decision is None:  # ask again without drawing the whole gate again
+                decision = _ask(svc, run_id, g, shown)
+        except _Quit:
             break
-        if choice == "b" and typer.confirm("Abort this run?"):
-            d = GateDecision(action="abort", stage=g.stage, decided_by=who)
-        elif choice == "a" and g.kind == "review" and shown is not None:
-            # The approval pins the exact bytes you just saw (rule S4).
-            d = GateDecision(
-                action="approve", stage=g.stage, decided_by=who, sha256=sha256_bytes(shown)
-            )
-        elif choice == "r" and g.kind == "review":
-            comments = typer.prompt("What should change?")
-            d = GateDecision(action="reject", stage=g.stage, decided_by=who, comments=comments)
-        elif choice == "r":
-            d = GateDecision(action="retry", stage=g.stage, decided_by=who)
-        elif choice == "e" and g.artifact:
-            d = _edit_flow(svc, run_id, g.stage)
-        if d is None:
-            continue
-        st = svc.decide(run_id, d)
+        st = svc.decide(run_id, decision)
     _report(run_id, st)
 
 

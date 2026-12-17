@@ -1,6 +1,10 @@
 from __future__ import annotations
 
-from conftest import Script, service
+import re
+from pathlib import Path
+
+from conftest import GOOD_DOC, Script, git, service
+from pydantic_ai.messages import ModelResponse, TextPart
 from typer.testing import CliRunner
 
 import atlas_research_sdlc.cli.main as cli
@@ -51,3 +55,68 @@ def test_unknown_playbook(project, monkeypatch):
 def test_missing_config(tmp_path):
     r = runner.invoke(cli.app, ["status", "--root", str(tmp_path)])
     assert r.exit_code == 1 and "atlasai init" in r.output
+
+
+# ------------------------------------------------------------------ the edit flow and failure gates
+
+
+def _edit_with(text):
+    def fake_edit(filename=None, editor=None, **_):
+        Path(filename).write_text(text)
+
+    return fake_edit
+
+
+def _start(project, monkeypatch, script, text_for_edit=None):
+    monkeypatch.setattr(cli, "_service", lambda root: service(project, script))
+    if text_for_edit is not None:
+        monkeypatch.setattr(cli.click, "edit", _edit_with(text_for_edit))
+
+
+def _run_id(output):
+    return re.search(r"started (run-\S+)", output).group(1)
+
+
+def _decisions(project, run_id):
+    events = service(project, Script()).log(run_id)
+    return [e.detail for e in events if e.kind == "gate.decision"]
+
+
+def test_a_passing_human_edit_is_committed_with_the_editor_trailer(project, monkeypatch):
+    _start(project, monkeypatch, Script(), GOOD_DOC + "\nEdited by a human.\n")
+    r = runner.invoke(cli.app, ["run", "demo", "idea", "--root", str(project)], input="e\ny\nq\n")
+    assert "verifier on your edit: passed" in r.output
+    log = git(project, "log", f"atlasai/{_run_id(r.output)}", "--format=%B")
+    assert "Atlasai-Edited-By: Test Human" in log
+    assert _decisions(project, _run_id(r.output))[0]["verifier_override"] is False
+
+
+def test_approving_a_failing_edit_is_logged_as_a_verifier_override(project, monkeypatch):
+    _start(project, monkeypatch, Script(), "no headings here")
+    r = runner.invoke(cli.app, ["run", "demo", "idea", "--root", str(project)], input="e\ny\nq\n")
+    assert "verifier on your edit: failed" in r.output
+    decisions = _decisions(project, _run_id(r.output))
+    assert decisions[0]["action"] == "approve" and decisions[0]["verifier_override"] is True
+
+
+def test_declining_to_approve_a_failing_edit_leaves_the_run_at_the_gate(project, monkeypatch):
+    _start(project, monkeypatch, Script(), "no headings here")
+    r = runner.invoke(cli.app, ["run", "demo", "idea", "--root", str(project)], input="e\nn\nq\n")
+    assert "paused at the 'brief' gate" in r.output
+    assert _decisions(project, _run_id(r.output)) == []
+
+
+def test_r_at_a_failure_gate_retries_instead_of_rejecting(project, monkeypatch):
+    script = Script(lambda m, i: ModelResponse(parts=[TextPart("no headings at all")]))
+    _start(project, monkeypatch, script)
+    r = runner.invoke(cli.app, ["run", "demo", "idea", "--root", str(project)], input="r\nq\n")
+    assert "gate: brief (failure)" in r.output
+    assert script.calls == 6  # three attempts, then three more after the retry
+    assert _decisions(project, _run_id(r.output))[0]["action"] == "retry"
+
+
+def test_an_unknown_choice_says_so_and_does_not_redraw_the_gate(project, monkeypatch):
+    _start(project, monkeypatch, Script())
+    r = runner.invoke(cli.app, ["run", "demo", "idea", "--root", str(project)], input="z\nq\n")
+    assert "unknown choice 'z'" in r.output
+    assert r.output.count("=== ") == 1  # the gate header was drawn once
