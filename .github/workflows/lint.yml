@@ -20,3 +20,7 @@ jobs:
       - run: uv sync --locked
       - run: uv run ruff check .
       - run: uv run ruff format --check .
+      - name: Type check (mypy strict)
+        run: uv run mypy
+      - name: Architecture check (hexagonal layers)
+        run: uv run lint-imports
