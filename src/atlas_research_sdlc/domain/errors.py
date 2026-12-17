@@ -31,3 +31,15 @@ class RunLocked(AtlasError):
 
 class RunNotFound(AtlasError):
     """No run with that ID exists in this project."""
+
+
+class ConcurrentWrite(AtlasError):
+    """Another process changed the git branch while this one was committing to it."""
+
+
+class SearchUnavailable(AtlasError):
+    """Web search or fetch was asked for but no search provider is configured."""
+
+
+class RunExists(AtlasError):
+    """A run with that ID is already recorded."""

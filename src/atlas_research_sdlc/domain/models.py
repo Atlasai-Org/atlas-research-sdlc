@@ -34,6 +34,15 @@ def new_run_id(sequence: int) -> str:
     return f"run-{sequence:04d}-{secrets.token_hex(2)}"
 
 
+def run_sequence(run_id: str) -> int:
+    """The sequence number inside a run ID made by `new_run_id` (`run-0007-ab12` gives 7)."""
+    prefix, _, rest = run_id.partition("-")
+    number, _, suffix = rest.partition("-")
+    if prefix != "run" or not number.isdecimal() or not suffix:
+        raise ValueError(f"not a run id: {run_id!r}")
+    return int(number)
+
+
 # ---------------------------------------------------------------- specs (loaded from files)
 
 
@@ -170,3 +179,26 @@ class ModelReply:
     @property
     def total_tokens(self) -> int:
         return self.input_tokens + self.output_tokens
+
+
+@dataclass(frozen=True)
+class RunRecord:
+    run_id: str
+    playbook: str
+    idea: str
+    schema_version: int
+    status: str
+    created_at: str
+    base_commit: str | None = None
+
+
+@dataclass(frozen=True)
+class Event:
+    """One fact appended to a run's log: who did what, when, with a small detail payload."""
+
+    id: int
+    ts: str
+    run_id: str
+    actor: str
+    kind: str
+    detail: dict[str, Any] = field(default_factory=dict)
