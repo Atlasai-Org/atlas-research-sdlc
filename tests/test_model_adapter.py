@@ -1,7 +1,18 @@
 """ModelPort adapter on Pydantic AI, tested with a scripted FunctionModel (no network)."""
 
 import pytest
-from pydantic_ai.exceptions import ModelAuthenticationError, ModelHTTPError
+from pydantic_ai.exceptions import (
+    ModelAuthenticationError,
+    ModelConnectionError,
+    ModelHTTPError,
+    ModelOverloadedError,
+    ModelQuotaExceededError,
+    ModelRateLimitError,
+    ModelRequestTimeout,
+    ModelServerError,
+    ModelTimeoutError,
+    ModelUnavailableError,
+)
 from pydantic_ai.messages import ModelResponse, TextPart, ToolCallPart
 from pydantic_ai.models.function import FunctionModel
 
@@ -75,4 +86,34 @@ def test_other_http_errors_stay_retryable_model_call_failures():
 
     port = PydanticAIModels({"fast": "fake"}, {"fast": FunctionModel(bad_request)})
     with pytest.raises(ModelCallFailed):
+        port.complete("fast", [Message("user", "x")])
+
+
+@pytest.mark.parametrize(
+    "error",
+    [
+        ModelRateLimitError,
+        ModelQuotaExceededError,
+        ModelServerError,
+        ModelOverloadedError,
+        ModelUnavailableError,
+        ModelConnectionError,
+        ModelTimeoutError,
+    ],
+)
+def test_each_typed_provider_limit_or_outage_is_model_unavailable(error):
+    def failing(messages, info):
+        raise error("fake", "slow down")
+
+    port = PydanticAIModels({"fast": "fake"}, {"fast": FunctionModel(failing)})
+    with pytest.raises(ModelUnavailable):
+        port.complete("fast", [Message("user", "x")])
+
+
+def test_a_request_timeout_is_model_unavailable():
+    def slow(messages, info):
+        raise ModelRequestTimeout("fake", 30.0)
+
+    port = PydanticAIModels({"fast": "fake"}, {"fast": FunctionModel(slow)})
+    with pytest.raises(ModelUnavailable):
         port.complete("fast", [Message("user", "x")])
