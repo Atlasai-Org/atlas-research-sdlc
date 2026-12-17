@@ -40,11 +40,11 @@ from atlas_research_sdlc.ports import (
     Event,
     EventStorePort,
     ModelPort,
-    RepoPort,
+    RepositoryPort,
     RunRecord,
     RunState,
-    SearchPort,
-    TracePort,
+    SearchEnginePort,
+    TracerPort,
     WorkflowEngine,
 )
 
@@ -60,9 +60,9 @@ class Ports:
     model_factory: Callable[[dict[str, str]], ModelPort]  # tiers from a run's snapshot (S5)
     store: ArtifactStorePort
     events: EventStorePort
-    trace: TracePort
-    search: SearchPort
-    repo: RepoPort
+    trace: TracerPort
+    search: SearchEnginePort
+    repo: RepositoryPort
     engine_factory: EngineFactory
 
 

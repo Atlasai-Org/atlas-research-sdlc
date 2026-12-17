@@ -6,7 +6,7 @@ from collections.abc import Iterator
 from typing import Protocol
 
 
-class RepoPort(Protocol):
+class RepositoryPort(Protocol):
     """Git, used only by post-gate apply steps (rule S1). Never merges or touches your branch."""
 
     def is_repo(self) -> bool: ...

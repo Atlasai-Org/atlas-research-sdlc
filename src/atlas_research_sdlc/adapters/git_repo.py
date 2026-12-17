@@ -1,4 +1,4 @@
-"""RepoPort on the git CLI.
+"""RepositoryPort on the git CLI.
 
 Commits are written with git plumbing (hash-object, a temporary index, commit-tree, update-ref), so
 ATLAS commits on its own branch `atlasai/run-<id>` without ever checking it out: your working tree,

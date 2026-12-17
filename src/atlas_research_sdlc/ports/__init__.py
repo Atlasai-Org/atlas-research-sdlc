@@ -11,10 +11,10 @@ and the engine adapter picks `SqliteSaver` (later Postgres) behind `WorkflowEngi
 from atlas_research_sdlc.ports.artifact_store import ArtifactStorePort
 from atlas_research_sdlc.ports.event_store import Event, EventStorePort, RunRecord
 from atlas_research_sdlc.ports.model import ModelPort
-from atlas_research_sdlc.ports.repository import RepoPort
-from atlas_research_sdlc.ports.search_engine import SearchHit, SearchPort
-from atlas_research_sdlc.ports.secret_store import SecretsPort
-from atlas_research_sdlc.ports.tracer import TracePort
+from atlas_research_sdlc.ports.repository import RepositoryPort
+from atlas_research_sdlc.ports.search_engine import SearchEnginePort, SearchHit
+from atlas_research_sdlc.ports.secret_store import SecretStorePort
+from atlas_research_sdlc.ports.tracer import TracerPort
 from atlas_research_sdlc.ports.tracker import IssueRef, TrackerPort
 from atlas_research_sdlc.ports.workflow_engine import (
     END_NODE,
@@ -38,14 +38,21 @@ __all__ = [
     "GatePrompt",
     "IssueRef",
     "ModelPort",
-    "RepoPort",
+    "RepositoryPort",
     "RunRecord",
+<<<<<<< HEAD
     "RunState",
     "SearchHit",
-    "SearchPort",
-    "SecretsPort",
+    "SearchEnginePort",
+    "SecretStorePort",
     "StageRunner",
-    "TracePort",
+    "TracerPort",
+=======
+    "SearchEnginePort",
+    "SearchHit",
+    "SecretStorePort",
+    "TracerPort",
+>>>>>>> feat/model-adapter-and-agent-harness
     "TrackerPort",
     "WorkflowEngine",
 ]
