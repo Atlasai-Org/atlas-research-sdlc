@@ -40,6 +40,7 @@ Rules for every ATLAS agent:
 """
 
 HEAD_MESSAGES = 2  # the system prompt and the task
+SUMMARY_PREFIX = "Summary of your earlier steps (compressed):"
 
 
 @dataclass(frozen=True)
@@ -113,6 +114,8 @@ class AgentHarness:
             # parallel tool calls cannot make compression skip itself
         if cut <= HEAD_MESSAGES:
             return messages
+        if cut == HEAD_MESSAGES + 1 and messages[HEAD_MESSAGES].content.startswith(SUMMARY_PREFIX):
+            return messages  # the "middle" would be only the last summary: nothing new to fold in
         middle, tail = messages[HEAD_MESSAGES:cut], messages[cut:]
         transcript = "\n".join(
             f"[{m.role}{':' + m.tool_name if m.tool_name else ''}] "
@@ -141,7 +144,7 @@ class AgentHarness:
                 "summarised": len(middle),
             },
         )
-        summary = Message("user", f"Summary of your earlier steps (compressed):\n{reply.text}")
+        summary = Message("user", f"{SUMMARY_PREFIX}\n{reply.text}")
         return [*head, summary, *tail]
 
     # -------------------------------------------------------------- one attempt
