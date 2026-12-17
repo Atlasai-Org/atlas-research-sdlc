@@ -43,3 +43,7 @@ class SearchUnavailable(AtlasError):
 
 class ModelCallFailed(AtlasError):
     """A model request failed (network, rate limit, provider error). Worth another attempt."""
+
+
+class RunExists(AtlasError):
+    """A run with that ID is already recorded."""
