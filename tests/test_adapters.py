@@ -108,7 +108,7 @@ def test_store_versions_pins_and_refuses_unsafe_paths(tmp_path):
 # ------------------------------------------------------------------ events (rules S2, S8)
 
 
-def test_events_tokens_and_lock(tmp_path):
+def test_event_log_run_registry_and_lock(tmp_path):
     ev = SqliteEventStore(tmp_path / "state.db")
     ev.create_run(RunRecord("run-0001-abcd", "demo", "idea", 1, "running", "now"))
     ev.append("run-0001-abcd", "a", "model.usage", {"total_tokens": 100})
