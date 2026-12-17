@@ -15,7 +15,7 @@ from atlas_research_sdlc.domain.errors import PolicyViolation
 from atlas_research_sdlc.domain.models import ArtifactRef, ToolSpec
 from atlas_research_sdlc.ports import (
     ArtifactStorePort,
-    EventStorePort,
+    EventLogPort,
     RepositoryPort,
     SearchEnginePort,
 )
@@ -33,7 +33,7 @@ class ToolContext:
     root: Path
     inputs: dict[str, ArtifactRef]  # approved artifacts of earlier stages, pinned by sha256
     store: ArtifactStorePort
-    events: EventStorePort
+    events: EventLogPort
     search: SearchEnginePort
     repo: RepositoryPort | None
     calls: list[dict[str, Any]] = field(default_factory=list)  # evidence for verifiers
