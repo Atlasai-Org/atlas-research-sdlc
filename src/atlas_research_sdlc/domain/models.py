@@ -170,3 +170,26 @@ class ModelReply:
     @property
     def total_tokens(self) -> int:
         return self.input_tokens + self.output_tokens
+
+
+@dataclass(frozen=True)
+class RunRecord:
+    run_id: str
+    playbook: str
+    idea: str
+    schema_version: int
+    status: str
+    created_at: str
+    base_commit: str | None = None
+
+
+@dataclass(frozen=True)
+class Event:
+    """One fact appended to a run's log: who did what, when, with a small detail payload."""
+
+    id: int
+    ts: str
+    run_id: str
+    actor: str
+    kind: str
+    detail: dict[str, Any] = field(default_factory=dict)

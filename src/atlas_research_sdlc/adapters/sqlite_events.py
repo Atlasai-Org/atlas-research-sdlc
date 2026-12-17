@@ -1,7 +1,8 @@
-"""EventStorePort on SQLite (.atlasai/state.db, next to LangGraph's checkpoint tables).
+"""One SQLite file (.atlasai/state.db, next to LangGraph's checkpoint tables) behind four ports.
 
-Holds the append-only events table (audit index and token spend, rules S2 and S8), the run records
-with their schema version (S7), the config snapshot taken at run start (S5) and per-run locks (S8).
+It implements RunRegistryPort, EventLogPort, SnapshotPort and RunLockPort. They share storage and
+lifecycle, so one class serves all four; callers still depend only on the port they need. The
+token-spend rule is not here: it lives in `domain.budget`.
 """
 
 from __future__ import annotations
@@ -17,7 +18,7 @@ from pathlib import Path
 from typing import Any
 
 from atlas_research_sdlc.domain.errors import RunLocked, RunNotFound
-from atlas_research_sdlc.ports import Event, RunRecord
+from atlas_research_sdlc.domain.models import Event, RunRecord
 
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS atlasai_runs (
@@ -125,20 +126,6 @@ class SqliteEventStore:
             args.append(kind)
         rows = self.db.execute(q + " ORDER BY id", args).fetchall()
         return [Event(r[0], r[1], r[2], r[3], r[4], json.loads(r[5])) for r in rows]
-
-    def tokens_used(self, run_id: str) -> int:
-        # Spend lives in the events table, not in the graph state, so a resume never resets it (S2).
-        row = self.db.execute(
-            "SELECT COALESCE(SUM(json_extract(detail, '$.total_tokens')), 0) FROM atlasai_events"
-            " WHERE run_id=? AND kind='model.usage'",
-            (run_id,),
-        ).fetchone()
-        extra = self.db.execute(
-            "SELECT COALESCE(SUM(json_extract(detail, '$.tokens')), 0) FROM atlasai_events"
-            " WHERE run_id=? AND kind='budget.raised'",
-            (run_id,),
-        ).fetchone()
-        return int(row[0]) - int(extra[0])
 
     # ------------------------------------------------------------ snapshots
     def save_snapshot(self, run_id: str, files: dict[str, str]) -> None:

@@ -13,6 +13,7 @@ from atlas_research_sdlc.adapters.git_repo import GitRepo
 from atlas_research_sdlc.adapters.jsonl_trace import JsonlTrace
 from atlas_research_sdlc.adapters.search import NoSearch
 from atlas_research_sdlc.adapters.sqlite_events import SqliteEventStore
+from atlas_research_sdlc.domain.budget import RAISED_EVENT, USAGE_EVENT, tokens_spent
 from atlas_research_sdlc.domain.errors import (
     ConcurrentWrite,
     PolicyViolation,
@@ -20,7 +21,7 @@ from atlas_research_sdlc.domain.errors import (
     SearchUnavailable,
     StaleApproval,
 )
-from atlas_research_sdlc.ports import RunRecord
+from atlas_research_sdlc.domain.models import RunRecord
 
 
 def _git(root: Path, *args: str) -> str:
@@ -113,7 +114,9 @@ def test_events_tokens_and_lock(tmp_path):
     ev.append("run-0001-abcd", "a", "model.usage", {"total_tokens": 100})
     ev.append("run-0001-abcd", "a", "model.usage", {"total_tokens": 50})
     ev.append("run-0001-abcd", "h", "budget.raised", {"tokens": 30})
-    assert ev.tokens_used("run-0001-abcd") == 120
+    usage = ev.events("run-0001-abcd", USAGE_EVENT)
+    raised = ev.events("run-0001-abcd", RAISED_EVENT)
+    assert tokens_spent(usage, raised) == 120
     assert ev.next_sequence() == 2
     with ev.lock("run-0001-abcd"):
         pass
