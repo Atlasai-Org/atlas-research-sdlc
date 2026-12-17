@@ -1,7 +1,7 @@
 ---
 title: "ATLAS-AI: research, implementation plan and architecture"
 doc_id: KB-ARCH-001
-version: 1.0.0
+version: 1.0.1
 status: approved
 approved_by: Primesh
 approved_on: 2026-12-16
