@@ -11,7 +11,7 @@ class RepoPort(Protocol):
 
     def is_repo(self) -> bool: ...
 
-    def head_commit(self) -> str | None: ...
+    def head_commit(self) -> str: ...
 
     def user_name(self) -> str: ...
 
@@ -25,7 +25,7 @@ class RepoPort(Protocol):
         message: str,
         author: tuple[str, str],
         idempotency_key: str,
-    ) -> str | None:
+    ) -> str:
         """Commit files on `branch` without checking it out. Returns the commit sha, or the existing
         commit's sha if one with the same idempotency key is already on the branch."""
         ...

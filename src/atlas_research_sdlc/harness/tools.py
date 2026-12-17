@@ -175,21 +175,25 @@ class ToolRegistry:
     def specs(self) -> list[ToolSpec]:
         return [t.spec for t in self._tools.values()]
 
+    def _run(self, name: str, args: dict[str, Any], ctx: ToolContext) -> str:
+        if name not in self._tools:
+            raise PolicyViolation(f"tool '{name}' is not allowed for this agent")
+        return self._tools[name].run(args, ctx)
+
     def call(self, name: str, args: dict[str, Any], ctx: ToolContext) -> tuple[str, bool]:
         """Run a tool. Returns (output, ok). Errors go back to the model as text, not exceptions."""
         record: dict[str, Any] = {"tool": name, "args": args}
         try:
-            if name not in self._tools:
-                raise PolicyViolation(f"tool '{name}' is not allowed for this agent")
-            out = self._tools[name].run(args, ctx)
-            record["ok"] = True
-            return out, True
+            out = self._run(name, args, ctx)
         except PolicyViolation as e:
             record.update(ok=False, error=str(e))
             ctx.events.append(ctx.run_id, ctx.agent, "policy.denied", record)
             return f"DENIED: {e}", False
-        except Exception as e:  # tool failure is reported to the model, which may try another way
+        except Exception as e:  # noqa: BLE001  (a tool failure goes back to the model as text)
             record.update(ok=False, error=f"{type(e).__name__}: {e}")
             return f"ERROR: {type(e).__name__}: {e}", False
+        else:
+            record["ok"] = True
+            return out, True
         finally:
             ctx.calls.append(record)

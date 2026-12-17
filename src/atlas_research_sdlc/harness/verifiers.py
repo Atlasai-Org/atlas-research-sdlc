@@ -56,12 +56,12 @@ def _headings(text: str) -> list[str]:
 
 
 @verifier("nonempty")
-def _nonempty(text: str, arg: Any, ctx: VerifyContext) -> list[str]:
+def _nonempty(text: str, arg: Any, ctx: VerifyContext) -> list[str]:  # noqa: ARG001  (verifier signature)
     return [] if text.strip() else ["the artifact is empty"]
 
 
 @verifier("sections")
-def _sections(text: str, arg: Any, ctx: VerifyContext) -> list[str]:
+def _sections(text: str, arg: Any, ctx: VerifyContext) -> list[str]:  # noqa: ARG001  (verifier signature)
     heads = _headings(text)
     return [
         f"missing section heading '{s}'"
@@ -71,13 +71,13 @@ def _sections(text: str, arg: Any, ctx: VerifyContext) -> list[str]:
 
 
 @verifier("min_words")
-def _min_words(text: str, arg: Any, ctx: VerifyContext) -> list[str]:
+def _min_words(text: str, arg: Any, ctx: VerifyContext) -> list[str]:  # noqa: ARG001  (verifier signature)
     n = len(re.findall(r"\w+", text))
     return [] if n >= int(arg) else [f"only {n} words; at least {arg} required"]
 
 
 @verifier("no_placeholders")
-def _no_placeholders(text: str, arg: Any, ctx: VerifyContext) -> list[str]:
+def _no_placeholders(text: str, arg: Any, ctx: VerifyContext) -> list[str]:  # noqa: ARG001  (verifier signature)
     if not arg:
         return []
     hits = sorted(set(re.findall(r"\b(TODO|TBD|FIXME|lorem ipsum)\b", text, re.I)))
@@ -85,7 +85,7 @@ def _no_placeholders(text: str, arg: Any, ctx: VerifyContext) -> list[str]:
 
 
 @verifier("contains")
-def _contains(text: str, arg: Any, ctx: VerifyContext) -> list[str]:
+def _contains(text: str, arg: Any, ctx: VerifyContext) -> list[str]:  # noqa: ARG001  (verifier signature)
     return [f"must contain '{s}'" for s in arg if s not in text]
 
 

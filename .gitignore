@@ -9,3 +9,5 @@ build/
 .atlasai/*
 !.atlasai/artifacts/
 .env
+.mypy_cache/
+.import_linter_cache/

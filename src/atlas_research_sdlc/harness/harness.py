@@ -231,7 +231,7 @@ class AgentHarness:
                 except _AttemptFailed as e:
                     problems, reason, content = (str(e),), str(e), None
                     continue
-                except Exception as e:  # model/network error: an honest, logged failed attempt
+                except Exception as e:  # noqa: BLE001  (a model/network error is an honest failed attempt)
                     problems = (f"model call failed: {type(e).__name__}: {e}",)
                     reason, content = problems[0], None
                     continue
