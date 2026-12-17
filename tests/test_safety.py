@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import sqlite3
+from importlib.resources import files
 
 import pytest
 from conftest import GOOD_DOC, Script, git, service
@@ -12,6 +13,8 @@ from pydantic_ai.messages import ModelResponse, TextPart
 from atlas_research_sdlc.adapters.git_repo import GitRepo
 from atlas_research_sdlc.domain.errors import RunLocked, SchemaMismatch
 from atlas_research_sdlc.domain.models import GateDecision, sha256_bytes
+from atlas_research_sdlc.harness.tools import ToolContext, ToolRegistry
+from atlas_research_sdlc.ports import SearchHit
 
 
 def _approve(svc, run_id, st):
@@ -80,13 +83,13 @@ def test_init_gitignore(project):
 
 
 def test_trace_masks_secret_values(project, monkeypatch):
-    secret = "sk-test-SUPERSECRET-123456"
-    monkeypatch.setenv("ANTHROPIC_API_KEY", secret)
-    script = Script(lambda m, i: ModelResponse(parts=[TextPart(GOOD_DOC + f"\nkey {secret}\n")]))
+    leaked = "sk-test-SUPERSECRET-123456"
+    monkeypatch.setenv("ANTHROPIC_API_KEY", leaked)
+    script = Script(lambda m, i: ModelResponse(parts=[TextPart(GOOD_DOC + f"\nkey {leaked}\n")]))
     svc = service(project, script)
-    run_id, _ = svc.start("demo", f"leak {secret}")
+    run_id, _ = svc.start("demo", f"leak {leaked}")
     trace = (project / ".atlasai/traces" / f"{run_id}.jsonl").read_text()
-    assert secret not in trace and "***" in trace
+    assert leaked not in trace and "***" in trace
 
 
 # ------------------------------------------------------------------ S4: pinned approvals
@@ -148,8 +151,6 @@ def test_human_edit_is_verified_and_committed(project):
 def test_run_uses_snapshot_not_live_files(project):
     agents = project / "agents"
     agents.mkdir()
-    from importlib.resources import files
-
     src = (files("atlas_research_sdlc") / "builtins" / "agents" / "scribe.md").read_text()
     (agents / "scribe.md").write_text(src)
     svc = service(project, Script())
@@ -176,9 +177,6 @@ def test_schema_mismatch_stops_resume(project):
 
 
 def test_fetch_only_searched_urls(project):
-    from atlas_research_sdlc.harness.tools import ToolContext, ToolRegistry
-    from atlas_research_sdlc.ports import SearchHit
-
     class FakeSearch:
         configured = True
 

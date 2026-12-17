@@ -45,7 +45,8 @@ def _fail(e: Exception) -> None:
 
 def _show_gate(svc: RunService, run_id: str, st: EngineStatus) -> bytes | None:
     g = st.pending
-    assert g is not None
+    if g is None:
+        raise AtlasError(f"{run_id} is not waiting at a gate")
     used, cap = svc.tokens(run_id)
     typer.secho(f"\n=== {run_id} | gate: {g.stage} ({g.kind}) ===", bold=True)
     typer.echo(f"tokens used: {used:,} of {cap:,}")
@@ -173,6 +174,19 @@ def ask(
         _fail(e)
 
 
+def _require_playbook(root: Path, playbook: str) -> None:
+    available = available_playbooks(root.resolve())
+    if playbook not in available:
+        raise AtlasError(f"unknown playbook '{playbook}'; available: {', '.join(available)}")
+
+
+def _latest_open_run(svc: RunService) -> str:
+    open_runs = [r for r in svc.runs() if r.status == "running"]
+    if not open_runs:
+        raise AtlasError("no open runs")
+    return open_runs[-1].run_id
+
+
 @app.command()
 def run(
     playbook: Annotated[str, typer.Argument(help="Playbook name, e.g. demo.")],
@@ -183,11 +197,7 @@ def run(
     """Start a playbook run. Stops at each gate for your decision."""
     try:
         svc = _service(root)
-        if playbook not in available_playbooks(root.resolve()):
-            raise AtlasError(
-                f"unknown playbook '{playbook}'; "
-                f"available: {', '.join(available_playbooks(root.resolve()))}"
-            )
+        _require_playbook(root, playbook)
         run_id, st = svc.start(playbook, idea)
         typer.echo(f"started {run_id}")
         _drive(svc, run_id, st, no_input)
@@ -206,10 +216,7 @@ def resume(
     try:
         svc = _service(root)
         if run_id is None:
-            open_runs = [r for r in svc.runs() if r.status == "running"]
-            if not open_runs:
-                raise AtlasError("no open runs")
-            run_id = open_runs[-1].run_id
+            run_id = _latest_open_run(svc)
         if add_tokens:
             svc.raise_budget(run_id, add_tokens)
         _drive(svc, run_id, svc.resume(run_id), no_input)

@@ -44,7 +44,7 @@ def test_tool_policy_denies_unlisted_tool(project):
         return ModelResponse(parts=[TextPart(GOOD_DOC)])
 
     svc = service(project, Script(fn))
-    run_id, st = svc.start("demo", "idea")
+    run_id, _st = svc.start("demo", "idea")
     denied = [e for e in svc.log(run_id) if e.kind == "policy.denied"]
     assert denied and "not allowed" in denied[0].detail["error"]
 
