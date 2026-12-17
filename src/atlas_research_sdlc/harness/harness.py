@@ -28,7 +28,7 @@ from atlas_research_sdlc.domain.models import AgentSpec, Message, VerifierReport
 from atlas_research_sdlc.harness.budget import RunBudget
 from atlas_research_sdlc.harness.tools import ToolContext, ToolRegistry
 from atlas_research_sdlc.harness.verifiers import VerifyContext, run_verifiers
-from atlas_research_sdlc.ports import ModelPort, TracePort
+from atlas_research_sdlc.ports import ModelPort, TracerPort
 
 SHARED_RULES = """\
 Rules for every ATLAS agent:
@@ -70,7 +70,7 @@ class AgentHarness:
     def __init__(
         self,
         model: ModelPort,
-        trace: TracePort,
+        trace: TracerPort,
         budget: RunBudget,
         limits: LimitsCfg,
         clock: Callable[[], float] = time.monotonic,
