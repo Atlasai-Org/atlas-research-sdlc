@@ -12,7 +12,12 @@ class RunRegistryPort(Protocol):
 
     def next_sequence(self) -> int: ...
 
-    def create_run(self, record: RunRecord) -> None: ...
+    def create_run(self, record: RunRecord) -> None:
+        """Record a new run. Raises RunExists if `record.run_id` is already recorded.
+
+        The ID must come from `new_run_id`; anything else is a caller bug (ValueError).
+        """
+        ...
 
     def get_run(self, run_id: str) -> RunRecord: ...
 
