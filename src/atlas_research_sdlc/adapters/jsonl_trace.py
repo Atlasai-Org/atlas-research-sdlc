@@ -7,6 +7,7 @@ LangSmith. Every record passes through secret masking before it is written (rule
 
 from __future__ import annotations
 
+import hashlib
 import json
 import secrets
 import time
@@ -32,8 +33,6 @@ class JsonlTrace:
 
     def _trace_id(self, run_id: str) -> str:
         # One trace per run; the id is stable so resumes append to the same trace.
-        import hashlib
-
         return hashlib.sha256(run_id.encode()).hexdigest()[:32]
 
     def _write(self, run_id: str, record: dict[str, Any]) -> None:

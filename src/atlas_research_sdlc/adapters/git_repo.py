@@ -13,7 +13,7 @@ import tempfile
 from collections.abc import Iterator
 from pathlib import Path
 
-from atlas_research_sdlc.domain.errors import AtlasError
+from atlas_research_sdlc.domain.errors import AtlasError, ConcurrentWrite
 
 
 class GitRepo:
@@ -30,7 +30,9 @@ class GitRepo:
         full_env = {**os.environ, "GIT_TERMINAL_PROMPT": "0", **(env or {})}
         # Hooks are disabled for every ATLAS commit: a repo's hooks are code we did not approve.
         cmd = ["git", "-c", "core.hooksPath=/dev/null", *args]
-        p = subprocess.run(cmd, cwd=self.root, env=full_env, input=input, capture_output=True)
+        p = subprocess.run(  # noqa: S603  (fixed argv, no shell; values are passed as arguments)
+            cmd, cwd=self.root, env=full_env, input=input, capture_output=True, check=False
+        )
         if check and p.returncode != 0:
             raise AtlasError(f"git {' '.join(args)} failed: {p.stderr.decode().strip()}")
         return p.stdout.decode().strip()
@@ -55,8 +57,11 @@ class GitRepo:
         return self.user_name(), self._user_email()
 
     def is_ignored(self, path: str) -> bool:
-        p = subprocess.run(
-            ["git", "check-ignore", "-q", "--", path], cwd=self.root, capture_output=True
+        p = subprocess.run(  # noqa: S603  (fixed argv, no shell)
+            ["git", "check-ignore", "-q", "--", path],  # noqa: S607  (git is looked up on PATH)
+            cwd=self.root,
+            capture_output=True,
+            check=False,
         )
         return p.returncode == 0
 
@@ -64,16 +69,23 @@ class GitRepo:
         return self._git("rev-parse", "--verify", "-q", f"refs/heads/{branch}", check=False) or None
 
     def find_by_key(self, branch: str, idempotency_key: str) -> str | None:
+        """The commit on `branch` whose Atlasai-Idempotency-Key trailer equals the key exactly.
+
+        Matching is exact on purpose: a text search would let key `k-1` match a commit made for
+        `k-10` and silently skip the write.
+        """
         if not self._branch_tip(branch):
             return None
         out = self._git(
             "log",
             f"refs/heads/{branch}",
-            "--format=%H",
-            "--fixed-strings",
-            f"--grep=Atlasai-Idempotency-Key: {idempotency_key}",
+            "--format=%x1e%H%x00%(trailers:key=Atlasai-Idempotency-Key,valueonly,unfold)",
         )
-        return out.splitlines()[0] if out else None
+        for record in out.split("\x1e"):
+            sha, _, key = record.partition("\x00")
+            if sha and key.strip() == idempotency_key:
+                return sha.strip()
+        return None
 
     def commit_files(
         self,
@@ -83,12 +95,15 @@ class GitRepo:
         message: str,
         author: tuple[str, str],
         idempotency_key: str,
-    ) -> str | None:
+    ) -> str:
         # Rule S1: a resume or retry must never duplicate a side effect. The key is in the message.
         existing = self.find_by_key(branch, idempotency_key)
         if existing:
             return existing
-        parent = self._branch_tip(branch) or base
+        tip = self._branch_tip(
+            branch
+        )  # read once: used as the parent AND as the expected old value
+        parent = tip or base
         with tempfile.TemporaryDirectory() as tmp:
             env = {"GIT_INDEX_FILE": str(Path(tmp) / "index")}
             if parent:
@@ -109,9 +124,13 @@ class GitRepo:
         if parent:
             args[2:2] = ["-p", parent]
         sha = self._git(*args, env=cenv, input=full.encode())
-        old = self._branch_tip(branch) or ""
-        # Compare-and-swap: fails rather than overwrites if someone else moved the branch.
-        self._git("update-ref", f"refs/heads/{branch}", sha, old)
+        # Compare-and-swap against the tip we built on: if another process moved the branch since,
+        # git refuses and we fail instead of dropping their commit. An empty old value means
+        # "the branch must not exist yet".
+        try:
+            self._git("update-ref", f"refs/heads/{branch}", sha, tip or "")
+        except AtlasError as e:
+            raise ConcurrentWrite(f"{branch} changed while committing; retry the step") from e
         return sha
 
     def log(self, branch: str) -> Iterator[str]:
