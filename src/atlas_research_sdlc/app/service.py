@@ -15,6 +15,7 @@ from pathlib import Path
 from typing import Any
 
 from atlas_research_sdlc.config import STATE_DIR
+from atlas_research_sdlc.domain.budget import RAISED_EVENT
 from atlas_research_sdlc.domain.errors import (
     AtlasError,
     PolicyViolation,
@@ -519,7 +520,7 @@ class RunService:
         return ref, report
 
     def raise_budget(self, run_id: str, tokens: int) -> None:
-        self.p.events.append(run_id, self._human()[0], "budget.raised", {"tokens": tokens})
+        self.p.events.append(run_id, self._human()[0], RAISED_EVENT, {"tokens": tokens})
 
     def tokens(self, run_id: str) -> tuple[int, int]:
         snap = self.p.snapshots.load_snapshot(run_id)
