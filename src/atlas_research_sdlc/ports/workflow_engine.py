@@ -25,7 +25,7 @@ class RunState(TypedDict, total=False):
     status: str  # running | done | aborted
 
 
-# The routing target that ends a run. The engine adapter maps it to its own end marker.
+# The routing target that ends a run. It must equal the engine's own end marker; a test pins it.
 END_NODE = "__end__"
 
 # A stage runner does the agent's work; an applier performs post-gate side effects and routes.
