@@ -32,6 +32,12 @@ from atlas_research_sdlc.domain.models import Message, ModelReply, ToolCall, Too
 
 
 def to_pydantic_messages(messages: Sequence[Message]) -> list[ModelMessage]:
+    """Translate ATLAS `Message`s into Pydantic AI's message objects.
+
+    Pydantic AI groups system, user and tool-result parts into one `ModelRequest`, and puts each
+    assistant turn (text plus tool calls) in its own `ModelResponse`. So consecutive non-assistant
+    messages are batched, and an assistant message flushes the batch first. Order is preserved.
+    """
     out: list[ModelMessage] = []
     pending: list[ModelRequestPart] = []
 
@@ -67,6 +73,11 @@ def to_pydantic_messages(messages: Sequence[Message]) -> list[ModelMessage]:
 
 
 def from_pydantic_response(resp: ModelResponse, model_name: str) -> ModelReply:
+    """Translate a Pydantic AI `ModelResponse` into an ATLAS `ModelReply`.
+
+    Text parts are joined into one string, tool-call parts become `ToolCall`s (arguments as a
+    dict), and token usage is copied across with the name of the model that answered.
+    """
     texts: list[str] = []
     calls: list[ToolCall] = []
     for p in resp.parts:
