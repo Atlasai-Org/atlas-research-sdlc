@@ -1,12 +1,12 @@
 """ModelPort adapter on Pydantic AI, tested with a scripted FunctionModel (no network)."""
 
 import pytest
-from pydantic_ai.exceptions import ModelAuthenticationError
+from pydantic_ai.exceptions import ModelAuthenticationError, ModelHTTPError
 from pydantic_ai.messages import ModelResponse, TextPart, ToolCallPart
 from pydantic_ai.models.function import FunctionModel
 
 from atlas_research_sdlc.adapters.pydantic_ai_model import PydanticAIModels
-from atlas_research_sdlc.domain.errors import ConfigError, ModelCallFailed
+from atlas_research_sdlc.domain.errors import ConfigError, ModelCallFailed, ModelUnavailable
 from atlas_research_sdlc.domain.models import Message, ToolCall, ToolSpec
 
 
@@ -56,4 +56,23 @@ def test_a_rejected_key_or_unknown_model_is_a_config_error_not_a_retryable_failu
 
     port = PydanticAIModels({"fast": "fake"}, {"fast": FunctionModel(rejected)})
     with pytest.raises(ConfigError, match="invalid API key"):
+        port.complete("fast", [Message("user", "x")])
+
+
+@pytest.mark.parametrize("status", [429, 500, 503])
+def test_a_rate_limit_or_server_error_is_model_unavailable(status):
+    def limited(messages, info):
+        raise ModelHTTPError(status, "fake", "try later")
+
+    port = PydanticAIModels({"fast": "fake"}, {"fast": FunctionModel(limited)})
+    with pytest.raises(ModelUnavailable, match=str(status)):
+        port.complete("fast", [Message("user", "x")])
+
+
+def test_other_http_errors_stay_retryable_model_call_failures():
+    def bad_request(messages, info):
+        raise ModelHTTPError(400, "fake", "bad request")
+
+    port = PydanticAIModels({"fast": "fake"}, {"fast": FunctionModel(bad_request)})
+    with pytest.raises(ModelCallFailed):
         port.complete("fast", [Message("user", "x")])

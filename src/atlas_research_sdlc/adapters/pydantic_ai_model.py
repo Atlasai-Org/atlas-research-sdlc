@@ -10,7 +10,19 @@ from __future__ import annotations
 from collections.abc import Mapping, Sequence
 
 from pydantic_ai.direct import model_request_sync
-from pydantic_ai.exceptions import ModelAuthenticationError, ModelNotFoundError, UserError
+from pydantic_ai.exceptions import (
+    ModelAuthenticationError,
+    ModelConnectionError,
+    ModelHTTPError,
+    ModelNotFoundError,
+    ModelOverloadedError,
+    ModelQuotaExceededError,
+    ModelRateLimitError,
+    ModelRequestTimeout,
+    ModelServerError,
+    ModelUnavailableError,
+    UserError,
+)
 from pydantic_ai.messages import (
     ModelMessage,
     ModelRequest,
@@ -27,8 +39,21 @@ from pydantic_ai.models import Model, ModelRequestParameters, infer_model
 from pydantic_ai.settings import ModelSettings
 from pydantic_ai.tools import ToolDefinition
 
-from atlas_research_sdlc.domain.errors import ConfigError, ModelCallFailed
+from atlas_research_sdlc.domain.errors import ConfigError, ModelCallFailed, ModelUnavailable
 from atlas_research_sdlc.domain.models import Message, ModelReply, ToolCall, ToolSpec
+
+# Provider limits and outages. A request sent right away hits the same wall: do not retry.
+_TRANSIENT = (
+    ModelRateLimitError,
+    ModelQuotaExceededError,
+    ModelServerError,
+    ModelOverloadedError,
+    ModelUnavailableError,
+    ModelConnectionError,  # includes ModelTimeoutError
+    ModelRequestTimeout,
+)
+_RATE_LIMITED = 429
+_SERVER_ERROR = 500
 
 
 def to_pydantic_messages(messages: Sequence[Message]) -> list[ModelMessage]:
@@ -149,6 +174,12 @@ class PydanticAIModels:
         except (ModelAuthenticationError, ModelNotFoundError, UserError) as e:
             # These fail the same way every time, so a retry only wastes calls: a setup error.
             raise ConfigError(f"model '{self.model_name(tier)}' for tier '{tier}': {e}") from e
+        except _TRANSIENT as e:
+            raise ModelUnavailable(f"{self.model_name(tier)}: {type(e).__name__}: {e}") from e
+        except ModelHTTPError as e:
+            if e.status_code == _RATE_LIMITED or e.status_code >= _SERVER_ERROR:
+                raise ModelUnavailable(f"{self.model_name(tier)}: HTTP {e.status_code}: {e}") from e
+            raise ModelCallFailed(f"{type(e).__name__}: {e}") from e
         except Exception as e:  # provider SDKs raise many types; report them as one domain error
             raise ModelCallFailed(f"{type(e).__name__}: {e}") from e
         return from_pydantic_response(resp, self.model_name(tier))
