@@ -15,12 +15,15 @@ from atlas_research_sdlc.domain.models import (
     sha256_text,
 )
 
+# "", the YAML block, and the body after the closing "---".
+_FRONT_MATTER_PARTS = 3
+
 
 def split_front_matter(text: str) -> tuple[dict[str, Any], str]:
     if not text.startswith("---"):
         return {}, text
     parts = text.split("---", 2)
-    if len(parts) < 3:
+    if len(parts) < _FRONT_MATTER_PARTS:
         raise ConfigError("front matter is not closed with '---'")
     meta = yaml.safe_load(parts[1]) or {}
     if not isinstance(meta, dict):
