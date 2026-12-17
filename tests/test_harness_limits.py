@@ -11,7 +11,7 @@ from atlas_research_sdlc.adapters.jsonl_trace import JsonlTrace
 from atlas_research_sdlc.adapters.search import NoSearch
 from atlas_research_sdlc.adapters.sqlite_events import SqliteEventStore
 from atlas_research_sdlc.config import LimitsCfg
-from atlas_research_sdlc.domain.errors import ConfigError, ModelCallFailed
+from atlas_research_sdlc.domain.errors import ConfigError, ModelCallFailed, ModelUnavailable
 from atlas_research_sdlc.domain.models import ModelReply, ToolCall
 from atlas_research_sdlc.harness.budget import RunBudget
 from atlas_research_sdlc.harness.harness import AgentHarness, HarnessTask
@@ -116,6 +116,23 @@ def test_a_config_error_from_the_model_is_raised_once_not_retried(parts):
     with pytest.raises(ConfigError):
         h.run(AGENT, TASK, ToolRegistry(AGENT.tools), ctx)
     assert BrokenModel.calls == 1
+
+
+def test_an_unavailable_provider_is_raised_once_not_retried_at_once(parts):
+    class BusyModel:
+        calls = 0
+
+        def complete(self, tier, messages, tools=(), *, timeout_s=None):
+            BusyModel.calls += 1
+            raise ModelUnavailable("rate limited")
+
+        def model_name(self, tier):
+            return "busy"
+
+    h, ctx = harness(parts, BusyModel())
+    with pytest.raises(ModelUnavailable):
+        h.run(AGENT, TASK, ToolRegistry(AGENT.tools), ctx)
+    assert BusyModel.calls == 1
 
 
 def test_a_failed_model_request_is_a_failed_attempt_and_a_bug_is_not_swallowed(parts):

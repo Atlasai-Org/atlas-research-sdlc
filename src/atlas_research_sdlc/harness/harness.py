@@ -23,7 +23,12 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from atlas_research_sdlc.config import LimitsCfg
-from atlas_research_sdlc.domain.errors import BudgetExceeded, ConfigError, ModelCallFailed
+from atlas_research_sdlc.domain.errors import (
+    BudgetExceeded,
+    ConfigError,
+    ModelCallFailed,
+    ModelUnavailable,
+)
 from atlas_research_sdlc.domain.models import AgentSpec, Message, VerifierReport
 from atlas_research_sdlc.harness.budget import RunBudget
 from atlas_research_sdlc.harness.tools import ToolContext, ToolRegistry
@@ -241,8 +246,10 @@ class AgentHarness:
                 except BudgetExceeded as e:
                     reason = str(e)
                     break  # retrying cannot help; go straight to the failure gate
-                except ConfigError:
-                    raise  # a setup error (missing key, unknown provider): retrying cannot help
+                except (ConfigError, ModelUnavailable):
+                    # A setup error, or a provider limit/outage: an instant retry cannot help.
+                    # It stops the stage; the run is resumed once the cause is fixed.
+                    raise
                 except _AttemptFailed as e:
                     problems, reason, content = (str(e),), str(e), None
                     continue
