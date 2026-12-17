@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Annotated
 
@@ -15,7 +16,7 @@ from atlas_research_sdlc.app.init_project import init_project
 from atlas_research_sdlc.app.service import RunService
 from atlas_research_sdlc.app.wiring import build_service
 from atlas_research_sdlc.domain.errors import AtlasError
-from atlas_research_sdlc.domain.models import GateDecision, sha256_bytes
+from atlas_research_sdlc.domain.models import ArtifactRef, GateDecision, sha256_bytes
 from atlas_research_sdlc.ports import EngineStatus, GatePrompt
 from atlas_research_sdlc.utils.content_guard import sanitize_for_terminal
 
@@ -73,11 +74,19 @@ def _show_gate(svc: RunService, run_id: str, st: EngineStatus) -> bytes | None:
     return data
 
 
-def _edit_flow(svc: RunService, run_id: str, stage: str) -> GateDecision | None:
-    ref = svc.prepare_edit(run_id, stage)
+@dataclass
+class _Draft:
+    """Your edited copy at this gate, so a declined edit is not lost when you press `e` again."""
+
+    ref: ArtifactRef | None = None
+
+
+def _edit_flow(svc: RunService, run_id: str, stage: str, draft: _Draft) -> GateDecision | None:
+    ref = draft.ref or svc.prepare_edit(run_id, stage)  # a first edit copies; later ones continue
     path = svc.p.store.abspath(ref)
     click.edit(filename=path, editor=os.environ.get("EDITOR"))
     ref, report = svc.verify_edit(run_id, stage, ref)
+    draft.ref = ref
     if report.ok:
         typer.secho("verifier on your edit: passed", fg="green")
     else:
@@ -103,7 +112,9 @@ class _Quit(Exception):
     pass
 
 
-def _ask(svc: RunService, run_id: str, g: GatePrompt, shown: bytes | None) -> GateDecision | None:
+def _ask(
+    svc: RunService, run_id: str, g: GatePrompt, shown: bytes | None, draft: _Draft
+) -> GateDecision | None:
     """Prompt once. Returns a decision, or None when nothing was decided (typo, declined).
 
     Raises _Quit when the user chooses to stop and come back later.
@@ -135,7 +146,7 @@ def _ask(svc: RunService, run_id: str, g: GatePrompt, shown: bytes | None) -> Ga
     if choice == "r":
         return GateDecision(action="retry", stage=g.stage, decided_by=who)
     if choice == "e" and g.artifact:
-        return _edit_flow(svc, run_id, g.stage)
+        return _edit_flow(svc, run_id, g.stage, draft)
     typer.secho(f"unknown choice '{choice}' for this gate", fg="yellow")
     return None
 
@@ -145,9 +156,10 @@ def _drive(svc: RunService, run_id: str, st: EngineStatus, no_input: bool) -> No
         g = st.pending
         shown = _show_gate(svc, run_id, st)
         decision = None
+        draft = _Draft()
         try:
             while decision is None:  # ask again without drawing the whole gate again
-                decision = _ask(svc, run_id, g, shown)
+                decision = _ask(svc, run_id, g, shown, draft)
         except _Quit:
             break
         st = svc.decide(run_id, decision)

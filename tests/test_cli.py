@@ -120,3 +120,29 @@ def test_an_unknown_choice_says_so_and_does_not_redraw_the_gate(project, monkeyp
     r = runner.invoke(cli.app, ["run", "demo", "idea", "--root", str(project)], input="z\nq\n")
     assert "unknown choice 'z'" in r.output
     assert r.output.count("=== ") == 1  # the gate header was drawn once
+
+
+def test_editing_again_after_declining_continues_your_edit_and_adds_no_new_version(
+    project, monkeypatch
+):
+    _start(project, monkeypatch, Script())
+    opened: list[str] = []
+
+    def editor(filename=None, editor=None, **_):
+        opened.append(filename)
+        path = Path(filename)
+        if len(opened) == 1:
+            path.write_text("no headings here")  # the first edit fails the verifier
+        else:
+            assert path.read_text() == "no headings here"  # the second edit starts from the first
+            path.write_text(GOOD_DOC + "\nFixed.\n")
+
+    monkeypatch.setattr(cli.click, "edit", editor)
+    r = runner.invoke(
+        cli.app, ["run", "demo", "idea", "--root", str(project)], input="e\nn\ne\ny\nq\n"
+    )
+    assert len(opened) == 2 and opened[0] == opened[1]  # the same file both times
+    decision = _decisions(project, _run_id(r.output))[0]
+    assert decision["action"] == "approve" and decision["verifier_override"] is False
+    versions = list((project / ".atlasai" / "artifacts").glob("*/brief/v*.md"))
+    assert sorted(p.name for p in versions) == ["v1.md", "v2.md"]  # agent's, and your one copy
