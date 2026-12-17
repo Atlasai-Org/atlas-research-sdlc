@@ -6,7 +6,7 @@ from contextlib import AbstractContextManager
 from typing import Any, Protocol
 
 
-class TracePort(Protocol):
+class TracerPort(Protocol):
     """OpenTelemetry-style spans written as JSONL, one file per run."""
 
     def span(
