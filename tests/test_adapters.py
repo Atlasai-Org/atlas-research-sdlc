@@ -91,9 +91,9 @@ def test_commit_refuses_when_branch_moved_and_keeps_the_other_commit(repo):
 # ------------------------------------------------------------------ artifacts (rules S4, S5)
 
 
-def test_store_versions_pins_and_policy(tmp_path):
+def test_store_versions_pins_and_refuses_unsafe_paths(tmp_path):
     store = FsArtifactStore(tmp_path)
-    v1 = store.write("run-0001-abcd", "brief", "scribe", "scribe", "# hi")
+    v1 = store.write("run-0001-abcd", "brief", "scribe", "# hi")
     store.verify_pinned(v1)
     v2 = store.copy_for_edit(v1, "human:T")
     assert v2.version == 2 and v1.path != v2.path
@@ -101,9 +101,7 @@ def test_store_versions_pins_and_policy(tmp_path):
     with pytest.raises(StaleApproval):
         store.verify_pinned(v1)
     with pytest.raises(PolicyViolation):
-        store.write("run-0001-abcd", "brief", writer="planner", owner="scribe", content="x")
-    with pytest.raises(PolicyViolation):
-        store.write("run-0001-abcd", "../x", writer="scribe", owner="scribe", content="x")
+        store.write("run-0001-abcd", "../x", author="scribe", content="x")
 
 
 # ------------------------------------------------------------------ events (rules S2, S8)
