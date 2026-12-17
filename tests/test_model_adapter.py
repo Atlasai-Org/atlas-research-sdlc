@@ -1,6 +1,7 @@
 """ModelPort adapter on Pydantic AI, tested with a scripted FunctionModel (no network)."""
 
 import pytest
+from pydantic_ai.exceptions import ModelAuthenticationError
 from pydantic_ai.messages import ModelResponse, TextPart, ToolCallPart
 from pydantic_ai.models.function import FunctionModel
 
@@ -46,4 +47,13 @@ def test_a_provider_failure_becomes_model_call_failed():
 
     port = PydanticAIModels({"fast": "fake"}, {"fast": FunctionModel(boom)})
     with pytest.raises(ModelCallFailed, match="TimeoutError"):
+        port.complete("fast", [Message("user", "x")])
+
+
+def test_a_rejected_key_or_unknown_model_is_a_config_error_not_a_retryable_failure():
+    def rejected(messages, info):
+        raise ModelAuthenticationError("fake", "invalid API key")
+
+    port = PydanticAIModels({"fast": "fake"}, {"fast": FunctionModel(rejected)})
+    with pytest.raises(ConfigError, match="invalid API key"):
         port.complete("fast", [Message("user", "x")])

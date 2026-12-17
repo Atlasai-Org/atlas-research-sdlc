@@ -10,6 +10,7 @@ from __future__ import annotations
 from collections.abc import Mapping, Sequence
 
 from pydantic_ai.direct import model_request_sync
+from pydantic_ai.exceptions import ModelAuthenticationError, ModelNotFoundError, UserError
 from pydantic_ai.messages import (
     ModelMessage,
     ModelRequest,
@@ -134,6 +135,9 @@ class PydanticAIModels:
                 model_settings=settings,
                 model_request_parameters=params,
             )
-        except Exception as e:
+        except (ModelAuthenticationError, ModelNotFoundError, UserError) as e:
+            # These fail the same way every time, so a retry only wastes calls: a setup error.
+            raise ConfigError(f"model '{self.model_name(tier)}' for tier '{tier}': {e}") from e
+        except Exception as e:  # provider SDKs raise many types; report them as one domain error
             raise ModelCallFailed(f"{type(e).__name__}: {e}") from e
         return from_pydantic_response(resp, self.model_name(tier))
