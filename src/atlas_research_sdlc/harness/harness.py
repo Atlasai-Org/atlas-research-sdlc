@@ -239,7 +239,7 @@ class AgentHarness:
                     reason = str(e)
                     break  # retrying cannot help; go straight to the failure gate
                 except ConfigError:
-                    raise  # a missing key or unknown provider is a setup error: retrying cannot help
+                    raise  # a setup error (missing key, unknown provider): retrying cannot help
                 except _AttemptFailed as e:
                     problems, reason, content = (str(e),), str(e), None
                     continue
