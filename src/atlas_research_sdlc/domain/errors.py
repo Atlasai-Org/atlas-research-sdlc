@@ -41,5 +41,17 @@ class SearchUnavailable(AtlasError):
     """Web search or fetch was asked for but no search provider is configured."""
 
 
+class ModelCallFailed(AtlasError):
+    """A model request failed for a reason a new attempt might fix. The harness retries it."""
+
+
+class ModelUnavailable(AtlasError):
+    """The provider is rate-limiting, overloaded or unreachable (429, 5xx, timeout).
+
+    Not retried at once: an immediate retry hits the same limit. It stops the stage; the run keeps
+    its last checkpoint, so `atlasai resume` continues it once the provider recovers.
+    """
+
+
 class RunExists(AtlasError):
     """A run with that ID is already recorded."""

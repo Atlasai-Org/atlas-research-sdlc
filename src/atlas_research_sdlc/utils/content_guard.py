@@ -53,13 +53,24 @@ def mask_secrets(value: Any, secrets: Iterable[str]) -> Any:
     return _mask(value)
 
 
+def _canonical(part: str) -> str:
+    """Fold a path part to the name the filesystem would open.
+
+    macOS and Windows ignore case; Windows also drops trailing dots and spaces and treats
+    `name:stream` as the same file as `name`. A refusal list that misses these can be bypassed.
+    """
+    return part.split(":", 1)[0].rstrip(" .").lower()
+
+
 def is_refused_path(rel_path: str) -> bool:
+    """True if a read tool must refuse this relative path (secrets, VCS and ATLAS state)."""
     p = PurePosixPath(rel_path.replace("\\", "/"))
     if p.is_absolute() or ".." in p.parts:
         return True
-    if any(part in REFUSED_DIRS for part in p.parts):
+    names = [_canonical(part) for part in p.parts]
+    if any(n in REFUSED_DIRS for n in names):
         return True
-    return any(fnmatch(p.name, g) for g in REFUSED_GLOBS)
+    return bool(names) and any(fnmatch(names[-1], g) for g in REFUSED_GLOBS)
 
 
 def as_untrusted(source: str, content: str) -> str:
