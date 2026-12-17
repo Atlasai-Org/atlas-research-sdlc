@@ -1,0 +1,8 @@
+# A two-stage playbook for trying the engine before the real agents land (v0.0.1 day 2).
+name: demo
+description: Write a short brief on the idea, then a one-page plan from the approved brief.
+stages:
+  - name: brief
+    agent: scribe
+  - name: outline
+    agent: scribe
