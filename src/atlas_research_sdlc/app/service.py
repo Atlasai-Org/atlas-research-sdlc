@@ -51,7 +51,7 @@ from atlas_research_sdlc.ports import (
     RunRegistryPort,
     RunState,
     SearchEnginePort,
-    SnapshotPort,
+    SnapshotStorePort,
     TracerPort,
     WorkflowEngine,
 )
@@ -69,7 +69,7 @@ class Ports:
     store: ArtifactStorePort
     runs: RunRegistryPort
     events: EventLogPort
-    snapshots: SnapshotPort
+    snapshots: SnapshotStorePort
     locks: RunLockPort
     trace: TracerPort
     search: SearchEnginePort
