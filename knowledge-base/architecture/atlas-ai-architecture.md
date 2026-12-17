@@ -1,7 +1,7 @@
 ---
 title: "ATLAS-AI: research, implementation plan and architecture"
 doc_id: KB-ARCH-001
-version: 1.0.1
+version: 1.1.0
 status: approved
 approved_by: Primesh
 approved_on: 2026-12-16
@@ -130,7 +130,7 @@ The code follows a hexagonal (ports and adapters) design; the layered diagram ab
 | `TrackerPort` | Driven | GitHub Issues, later Jira and Linear | Yes |
 | `CheckpointPort` | Driven | LangGraph SQLite saver, later Postgres | Yes |
 | `ArtifactStorePort` | Driven | `.atlasai/` folder; only artifacts/ is committed to git | Yes |
-| `EventStorePort` | Driven | SQLite `events` table | Yes |
+| `RunRegistryPort`, `EventLogPort`, `SnapshotStorePort`, `RunLockPort` | Driven | One SQLite file (`state.db`): run records, append-only events, config snapshot, run lock | Yes |
 | `TracerPort` | Driven | JSONL in OpenTelemetry GenAI format, later Langfuse or LangSmith | Yes |
 | `RepositoryPort` | Driven | git, GitHub PRs | v0.1 |
 | `ExecutorPort` | Driven | opencode, Claude Code | v0.1 |

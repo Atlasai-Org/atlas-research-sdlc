@@ -1,8 +1,8 @@
 """One SQLite file (.atlasai/state.db, next to LangGraph's checkpoint tables) behind four ports.
 
-It implements RunRegistryPort, EventLogPort, SnapshotPort and RunLockPort. They share storage and
-lifecycle, so one class serves all four; callers still depend only on the port they need. The
-token-spend rule is not here: it lives in `domain.budget`.
+It implements RunRegistryPort, EventLogPort, SnapshotStorePort and RunLockPort. They share
+storage and lifecycle, so one class serves all four; callers still depend only on the port they
+need. The token-spend rule is not here: it lives in `domain.budget`.
 """
 
 from __future__ import annotations
