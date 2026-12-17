@@ -84,6 +84,8 @@ class SqliteEventStore:
                 ),
             )
         except sqlite3.IntegrityError as e:
+            if e.sqlite_errorname != "SQLITE_CONSTRAINT_PRIMARYKEY":
+                raise  # some other constraint: not a duplicate run
             raise RunExists(f"run '{record.run_id}' already exists") from e
 
     def _record(self, row: tuple[Any, ...]) -> RunRecord:
