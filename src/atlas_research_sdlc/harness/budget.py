@@ -22,16 +22,18 @@ class RunBudget:
         return self.cap - self.used
 
     def check(self) -> None:
-        if self.remaining <= 0:
+        used = self.used  # read once: each read scans the run's events
+        if self.cap - used <= 0:
             raise BudgetExceeded(
-                f"token cap reached: {self.used:,} of {self.cap:,} tokens used by {self.run_id}"
+                f"token cap reached: {used:,} of {self.cap:,} tokens used by {self.run_id}"
             )
 
     def ensure_within(self) -> None:
         """After a call: if it pushed spend past the cap, its output is not used."""
-        if self.remaining < 0:
+        used = self.used
+        if self.cap - used < 0:
             raise BudgetExceeded(
-                f"token cap exceeded: {self.used:,} of {self.cap:,} tokens used by {self.run_id}"
+                f"token cap exceeded: {used:,} of {self.cap:,} tokens used by {self.run_id}"
             )
 
     def charge(self, reply: ModelReply, actor: str, purpose: str) -> None:
