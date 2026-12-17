@@ -17,8 +17,8 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-from atlas_research_sdlc.domain.errors import RunLocked, RunNotFound
-from atlas_research_sdlc.domain.models import Event, RunRecord
+from atlas_research_sdlc.domain.errors import RunExists, RunLocked, RunNotFound
+from atlas_research_sdlc.domain.models import Event, RunRecord, run_sequence
 
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS atlasai_runs (
@@ -69,20 +69,22 @@ class SqliteEventStore:
         return int(row[0]) + 1
 
     def create_run(self, record: RunRecord) -> None:
-        seq = int(record.run_id.split("-")[1])
-        self.db.execute(
-            "INSERT INTO atlasai_runs VALUES (?,?,?,?,?,?,?,?)",
-            (
-                record.run_id,
-                seq,
-                record.playbook,
-                record.idea,
-                record.schema_version,
-                record.status,
-                record.created_at,
-                record.base_commit,
-            ),
-        )
+        try:
+            self.db.execute(
+                "INSERT INTO atlasai_runs VALUES (?,?,?,?,?,?,?,?)",
+                (
+                    record.run_id,
+                    run_sequence(record.run_id),
+                    record.playbook,
+                    record.idea,
+                    record.schema_version,
+                    record.status,
+                    record.created_at,
+                    record.base_commit,
+                ),
+            )
+        except sqlite3.IntegrityError as e:
+            raise RunExists(f"run '{record.run_id}' already exists") from e
 
     def _record(self, row: tuple[Any, ...]) -> RunRecord:
         return RunRecord(

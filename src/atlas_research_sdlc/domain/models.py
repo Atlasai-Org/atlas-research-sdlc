@@ -34,6 +34,15 @@ def new_run_id(sequence: int) -> str:
     return f"run-{sequence:04d}-{secrets.token_hex(2)}"
 
 
+def run_sequence(run_id: str) -> int:
+    """The sequence number inside a run ID made by `new_run_id` (`run-0007-ab12` gives 7)."""
+    prefix, _, rest = run_id.partition("-")
+    number, _, suffix = rest.partition("-")
+    if prefix != "run" or not number.isdigit() or not suffix:
+        raise ValueError(f"not a run id: {run_id!r}")
+    return int(number)
+
+
 # ---------------------------------------------------------------- specs (loaded from files)
 
 
