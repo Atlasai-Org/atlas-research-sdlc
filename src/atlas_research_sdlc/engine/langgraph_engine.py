@@ -28,8 +28,9 @@ from __future__ import annotations
 import sqlite3
 from collections.abc import Callable
 from pathlib import Path
-from typing import Any, TypedDict
+from typing import Any, TypedDict, cast
 
+from langchain_core.runnables import RunnableConfig
 from langgraph.checkpoint.sqlite import SqliteSaver
 from langgraph.graph import END, START, StateGraph
 from langgraph.types import Command, interrupt
@@ -60,8 +61,10 @@ Applier = Callable[[str, RunState, GateDecision, str], tuple[str, dict[str, Any]
 END_NODE = END
 
 
-def build_graph(stages: list[str], run_stage: StageRunner, apply: Applier) -> StateGraph:
-    g: StateGraph = StateGraph(RunState)
+def build_graph(
+    stages: list[str], run_stage: StageRunner, apply: Applier
+) -> StateGraph[RunState, None, RunState, RunState]:
+    g = StateGraph(RunState)
 
     for i, stage in enumerate(stages):
         next_node = stages[i + 1] if i + 1 < len(stages) else END
@@ -69,7 +72,7 @@ def build_graph(stages: list[str], run_stage: StageRunner, apply: Applier) -> St
         def agent_node(state: RunState, _stage: str = stage) -> dict[str, Any]:
             return run_stage(_stage, state)
 
-        def gate_node(state: RunState, _stage: str = stage) -> Command:
+        def gate_node(state: RunState, _stage: str = stage) -> Command[Any]:
             # Nothing before interrupt() may have side effects: this code re-runs on every resume.
             failure = state.get("failure")
             art = (state.get("artifacts") or {}).get(_stage)
@@ -83,7 +86,9 @@ def build_graph(stages: list[str], run_stage: StageRunner, apply: Applier) -> St
             decision = interrupt(payload)  # <- the graph pauses here until a human decides
             return Command(goto=f"apply_{_stage}", update={"decision": decision})
 
-        def apply_node(state: RunState, _stage: str = stage, _next: str = next_node) -> Command:
+        def apply_node(
+            state: RunState, _stage: str = stage, _next: str = next_node
+        ) -> Command[Any]:
             decision = GateDecision.from_dict(state["decision"] or {})
             goto, update = apply(_stage, state, decision, _next)
             return Command(goto=goto, update={"decision": None, **update})
@@ -107,22 +112,22 @@ class LangGraphEngine:
         self.graph = build_graph(stages, run_stage, apply).compile(checkpointer=self._saver)
 
     @staticmethod
-    def _config(run_id: str) -> dict[str, Any]:
+    def config(run_id: str) -> RunnableConfig:
         return {"configurable": {"thread_id": run_id}}
 
     def start(self, run_id: str, initial: dict[str, Any]) -> EngineStatus:
         # durability="sync": the checkpoint is on disk before invoke() returns (write order, S8).
-        self.graph.invoke(initial, self._config(run_id), durability="sync")
+        self.graph.invoke(cast("RunState", initial), self.config(run_id), durability="sync")
         return self.status(run_id)
 
     def resume(self, run_id: str, decision: GateDecision) -> EngineStatus:
         self.graph.invoke(
-            Command(resume=decision.to_dict()), self._config(run_id), durability="sync"
+            Command(resume=decision.to_dict()), self.config(run_id), durability="sync"
         )
         return self.status(run_id)
 
     def status(self, run_id: str) -> EngineStatus:
-        snap = self.graph.get_state(self._config(run_id))
+        snap = self.graph.get_state(self.config(run_id))
         values = dict(snap.values or {})
         pending = None
         for task in snap.tasks:
