@@ -37,21 +37,19 @@ class FsArtifactStore:
             author=author,
         )
 
-    def write(self, run_id: str, stage: str, writer: str, owner: str, content: str) -> ArtifactRef:
-        # Rule S5: an agent writes only into the folder of the stage it owns. The path is built
-        # here, in code, from the run and stage; the model never chooses it.
-        if writer != owner:
-            raise PolicyViolation(f"agent '{writer}' may not write artifacts of stage '{stage}'")
+    def write(self, run_id: str, stage: str, author: str, content: str) -> ArtifactRef:
+        # Rule S5, adapter half: the path is built here, in code, from the validated run and
+        # stage; the model never chooses it. Who may write a stage is decided in the core.
         d = self._dir(run_id, stage)
         d.mkdir(parents=True, exist_ok=True)
         version = self._next_version(d)
         front = (
             f"---\nrun: {run_id}\nstage: {stage}\nversion: {version}\n"
-            f"author: {writer}\nstatus: draft\n---\n\n"
+            f"author: {author}\nstatus: draft\n---\n\n"
         )
         path = d / f"v{version}.md"
         path.write_text(front + content.strip() + "\n", encoding="utf-8")
-        return self._ref(path, stage, version, writer)
+        return self._ref(path, stage, version, author)
 
     def read(self, ref: ArtifactRef) -> str:
         return (self.root / ref.path).read_text(encoding="utf-8")
