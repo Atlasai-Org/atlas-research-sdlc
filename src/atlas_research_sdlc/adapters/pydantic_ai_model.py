@@ -26,7 +26,7 @@ from pydantic_ai.models import Model, ModelRequestParameters, infer_model
 from pydantic_ai.settings import ModelSettings
 from pydantic_ai.tools import ToolDefinition
 
-from atlas_research_sdlc.domain.errors import ConfigError
+from atlas_research_sdlc.domain.errors import ConfigError, ModelCallFailed
 from atlas_research_sdlc.domain.models import Message, ModelReply, ToolCall, ToolSpec
 
 
@@ -127,10 +127,13 @@ class PydanticAIModels:
             ]
         )
         settings: ModelSettings = {"timeout": timeout_s} if timeout_s else {}
-        resp = model_request_sync(
-            model,
-            to_pydantic_messages(messages),
-            model_settings=settings,
-            model_request_parameters=params,
-        )
+        try:
+            resp = model_request_sync(
+                model,
+                to_pydantic_messages(messages),
+                model_settings=settings,
+                model_request_parameters=params,
+            )
+        except Exception as e:
+            raise ModelCallFailed(f"{type(e).__name__}: {e}") from e
         return from_pydantic_response(resp, self.model_name(tier))

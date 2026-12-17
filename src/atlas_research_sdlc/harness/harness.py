@@ -23,7 +23,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from atlas_research_sdlc.config import LimitsCfg
-from atlas_research_sdlc.domain.errors import BudgetExceeded, ConfigError
+from atlas_research_sdlc.domain.errors import BudgetExceeded, ConfigError, ModelCallFailed
 from atlas_research_sdlc.domain.models import AgentSpec, Message, VerifierReport
 from atlas_research_sdlc.harness.budget import RunBudget
 from atlas_research_sdlc.harness.tools import ToolContext, ToolRegistry
@@ -246,8 +246,8 @@ class AgentHarness:
                 except _AttemptFailed as e:
                     problems, reason, content = (str(e),), str(e), None
                     continue
-                except Exception as e:  # noqa: BLE001  (a model/network error is an honest failed attempt)
-                    problems = (f"model call failed: {type(e).__name__}: {e}",)
+                except ModelCallFailed as e:  # a failed request is an honest failed attempt
+                    problems = (f"model call failed: {e}",)
                     reason, content = problems[0], None
                     continue
                 report = run_verifiers(
