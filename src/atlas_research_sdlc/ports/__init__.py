@@ -16,7 +16,7 @@ from atlas_research_sdlc.ports.run_lock import RunLockPort
 from atlas_research_sdlc.ports.run_registry import RunRegistryPort
 from atlas_research_sdlc.ports.search_engine import SearchEnginePort, SearchHit
 from atlas_research_sdlc.ports.secret_store import SecretStorePort
-from atlas_research_sdlc.ports.snapshot_store import SnapshotPort
+from atlas_research_sdlc.ports.snapshot_store import SnapshotStorePort
 from atlas_research_sdlc.ports.tracer import TracerPort
 from atlas_research_sdlc.ports.tracker import IssueRef, TrackerPort
 from atlas_research_sdlc.ports.workflow_engine import EngineStatus, GatePrompt, WorkflowEngine
@@ -34,7 +34,7 @@ __all__ = [
     "SearchEnginePort",
     "SearchHit",
     "SecretStorePort",
-    "SnapshotPort",
+    "SnapshotStorePort",
     "TracerPort",
     "TrackerPort",
     "WorkflowEngine",
