@@ -15,6 +15,7 @@ from atlas_research_sdlc.adapters.search import NoSearch
 from atlas_research_sdlc.adapters.sqlite_events import SqliteEventStore
 from atlas_research_sdlc.app.service import Ports, RunService
 from atlas_research_sdlc.config import STATE_DIR, load_config
+from atlas_research_sdlc.engine.langgraph_engine import LangGraphEngine
 
 
 def build_service(root: Path, model_overrides: Mapping[str, Any] | None = None) -> RunService:
@@ -29,5 +30,6 @@ def build_service(root: Path, model_overrides: Mapping[str, Any] | None = None) 
         trace=JsonlTrace(root / STATE_DIR / "traces", secrets.known_values),
         search=NoSearch(),
         repo=GitRepo(root),
+        engine_factory=LangGraphEngine,
     )
     return RunService(ports, text)

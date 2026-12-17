@@ -8,7 +8,6 @@ others, so any model string in atlasai.yaml works.
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
-from typing import Any
 
 from pydantic_ai.direct import model_request_sync
 from pydantic_ai.messages import (
@@ -16,6 +15,7 @@ from pydantic_ai.messages import (
     ModelRequest,
     ModelRequestPart,
     ModelResponse,
+    ModelResponsePart,
     SystemPromptPart,
     TextPart,
     ToolCallPart,
@@ -54,7 +54,7 @@ def to_pydantic_messages(messages: Sequence[Message]) -> list[ModelMessage]:
             )
         else:  # assistant
             flush()
-            parts: list[Any] = []
+            parts: list[ModelResponsePart] = []
             if m.content:
                 parts.append(TextPart(content=m.content))
             parts.extend(

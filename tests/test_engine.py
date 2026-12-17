@@ -3,9 +3,11 @@
 from __future__ import annotations
 
 from conftest import GOOD_DOC, Script, last_user_text, service
+from langgraph.graph import END
 from pydantic_ai.messages import ModelResponse, TextPart
 
 from atlas_research_sdlc.domain.models import GateDecision, sha256_bytes
+from atlas_research_sdlc.ports import END_NODE
 
 
 def approve(svc, run_id, st):
@@ -68,3 +70,24 @@ def test_run_ids_are_unique_and_sequenced(project):
     b, _ = svc.start("demo", "two")
     assert a.startswith("run-0001-") and b.startswith("run-0002-")
     assert len(a.split("-")[2]) == 4  # S10: random suffix
+
+
+def test_end_node_is_what_langgraph_ends_a_graph_with():
+    assert END_NODE == END
+
+
+def test_reconcile_ignores_a_logged_decision_for_a_gate_the_run_has_passed(project):
+    svc = service(project, Script())
+    run_id, st = svc.start("demo", "idea")
+    st = approve(svc, run_id, st)  # the run has moved on to the next gate
+    later_stage = st.pending.stage
+    svc.p.events.append(
+        run_id,
+        "human",
+        "gate.decision",
+        {"decision_id": "old", "stage": "brief", "action": "abort", "shown_sha256": None},
+    )
+    assert svc.reconcile(run_id) is None
+    assert svc.status(run_id).pending.stage == later_stage  # nothing was replayed
+    applied = svc.p.events.events(run_id, "gate.decision.applied")
+    assert applied[-1].detail == {"decision_id": "old", "reconciled": "noop"}

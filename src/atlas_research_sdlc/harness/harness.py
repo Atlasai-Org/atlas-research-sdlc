@@ -18,11 +18,12 @@ from __future__ import annotations
 
 import json
 import time
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any
 
 from atlas_research_sdlc.config import LimitsCfg
-from atlas_research_sdlc.domain.errors import BudgetExceeded
+from atlas_research_sdlc.domain.errors import BudgetExceeded, ConfigError
 from atlas_research_sdlc.domain.models import AgentSpec, Message, VerifierReport
 from atlas_research_sdlc.harness.budget import RunBudget
 from atlas_research_sdlc.harness.tools import ToolContext, ToolRegistry
@@ -37,6 +38,8 @@ Rules for every ATLAS agent:
 - You cannot write files, call git or contact services yourself; ATLAS does that after a human
   approves your work.
 """
+
+HEAD_MESSAGES = 2  # the system prompt and the task
 
 
 @dataclass(frozen=True)
@@ -64,9 +67,15 @@ class _AttemptFailed(Exception):
 
 class AgentHarness:
     def __init__(
-        self, model: ModelPort, trace: TracePort, budget: RunBudget, limits: LimitsCfg
+        self,
+        model: ModelPort,
+        trace: TracePort,
+        budget: RunBudget,
+        limits: LimitsCfg,
+        clock: Callable[[], float] = time.monotonic,
     ) -> None:
         self.model, self.trace, self.budget, self.limits = model, trace, budget, limits
+        self.clock = clock  # injected so the wall-clock limit can be tested without waiting
 
     # -------------------------------------------------------------- prompts
     def _system(self, agent: AgentSpec, tools: ToolRegistry) -> str:
@@ -97,13 +106,14 @@ class AgentHarness:
         lim = self.limits
         if len(messages) <= lim.max_messages:
             return messages
-        head = messages[:2]  # system prompt and task stay verbatim
-        cut = max(2, len(messages) - lim.keep_recent)
-        while cut < len(messages) and messages[cut].role != "assistant":
-            cut += 1  # never split a tool call from its result
-        if cut >= len(messages):
+        head = messages[:HEAD_MESSAGES]  # system prompt and task stay verbatim
+        cut = max(HEAD_MESSAGES, len(messages) - lim.keep_recent)
+        while cut > HEAD_MESSAGES and messages[cut].role != "assistant":
+            cut -= 1  # never split a tool call from its results; step back, so one turn with many
+            # parallel tool calls cannot make compression skip itself
+        if cut <= HEAD_MESSAGES:
             return messages
-        middle, tail = messages[2:cut], messages[cut:]
+        middle, tail = messages[HEAD_MESSAGES:cut], messages[cut:]
         transcript = "\n".join(
             f"[{m.role}{':' + m.tool_name if m.tool_name else ''}] "
             + (m.content or json.dumps([c.args for c in m.tool_calls]))[:2000]
@@ -146,13 +156,13 @@ class AgentHarness:
     ) -> str:
         lim = self.limits
         max_steps = agent.max_steps or lim.max_steps
-        deadline = time.monotonic() + lim.turn_timeout_s
+        deadline = self.clock() + lim.turn_timeout_s
         messages = [
             Message("system", self._system(agent, tools)),
             Message("user", self._task(task, problems)),
         ]
         for step in range(1, max_steps + 1):
-            if time.monotonic() > deadline:
+            if self.clock() > deadline:
                 raise _AttemptFailed(f"wall-clock limit of {lim.turn_timeout_s:.0f}s reached")
             self.budget.check()
             messages = self._compress(ctx.run_id, agent, messages)
@@ -228,6 +238,8 @@ class AgentHarness:
                 except BudgetExceeded as e:
                     reason = str(e)
                     break  # retrying cannot help; go straight to the failure gate
+                except ConfigError:
+                    raise  # a setup error (missing key, unknown provider): retrying cannot help
                 except _AttemptFailed as e:
                     problems, reason, content = (str(e),), str(e), None
                     continue

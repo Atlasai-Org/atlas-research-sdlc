@@ -26,9 +26,8 @@ after a decision, each with an idempotency key.
 from __future__ import annotations
 
 import sqlite3
-from collections.abc import Callable
 from pathlib import Path
-from typing import Any, TypedDict, cast
+from typing import Any, cast
 
 from langchain_core.runnables import RunnableConfig
 from langgraph.checkpoint.sqlite import SqliteSaver
@@ -36,29 +35,7 @@ from langgraph.graph import END, START, StateGraph
 from langgraph.types import Command, interrupt
 
 from atlas_research_sdlc.domain.models import ArtifactRef, GateDecision
-from atlas_research_sdlc.ports import EngineStatus, GatePrompt
-
-
-class RunState(TypedDict, total=False):
-    """Everything a run carries between nodes. Values must be JSON-friendly (checkpointed)."""
-
-    run_id: str
-    idea: str
-    artifacts: dict[str, dict[str, Any]]  # stage -> latest ArtifactRef (as dict)
-    approved: dict[str, dict[str, Any]]  # stage -> approved ArtifactRef, pinned by sha256
-    verifier: dict[str, dict[str, Any]]  # stage -> latest verifier report
-    feedback: dict[str, str]  # stage -> human comments from the last reject
-    failure: dict[str, Any] | None  # set when the harness gave up (failure gate)
-    decision: dict[str, Any] | None  # the last gate decision, consumed by the apply node
-    notice: str | None  # message for the next gate view, e.g. a stale approval
-    status: str  # running | done | aborted
-
-
-# A stage runner does the agent's work; an applier performs post-gate side effects and routes.
-StageRunner = Callable[[str, RunState], dict[str, Any]]
-Applier = Callable[[str, RunState, GateDecision, str], tuple[str, dict[str, Any]]]
-
-END_NODE = END
+from atlas_research_sdlc.ports import Applier, EngineStatus, GatePrompt, RunState, StageRunner
 
 
 def build_graph(
@@ -112,22 +89,26 @@ class LangGraphEngine:
         self.graph = build_graph(stages, run_stage, apply).compile(checkpointer=self._saver)
 
     @staticmethod
-    def config(run_id: str) -> RunnableConfig:
+    def _config(run_id: str) -> RunnableConfig:
         return {"configurable": {"thread_id": run_id}}
 
     def start(self, run_id: str, initial: dict[str, Any]) -> EngineStatus:
         # durability="sync": the checkpoint is on disk before invoke() returns (write order, S8).
-        self.graph.invoke(cast("RunState", initial), self.config(run_id), durability="sync")
+        self.graph.invoke(cast("RunState", initial), self._config(run_id), durability="sync")
         return self.status(run_id)
 
     def resume(self, run_id: str, decision: GateDecision) -> EngineStatus:
         self.graph.invoke(
-            Command(resume=decision.to_dict()), self.config(run_id), durability="sync"
+            Command(resume=decision.to_dict()), self._config(run_id), durability="sync"
         )
         return self.status(run_id)
 
+    def continue_run(self, run_id: str) -> EngineStatus:
+        self.graph.invoke(None, self._config(run_id), durability="sync")
+        return self.status(run_id)
+
     def status(self, run_id: str) -> EngineStatus:
-        snap = self.graph.get_state(self.config(run_id))
+        snap = self.graph.get_state(self._config(run_id))
         values = dict(snap.values or {})
         pending = None
         for task in snap.tasks:

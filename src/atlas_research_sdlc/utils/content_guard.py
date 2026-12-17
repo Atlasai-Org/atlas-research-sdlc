@@ -57,9 +57,10 @@ def is_refused_path(rel_path: str) -> bool:
     p = PurePosixPath(rel_path.replace("\\", "/"))
     if p.is_absolute() or ".." in p.parts:
         return True
-    if any(part in REFUSED_DIRS for part in p.parts):
+    # Case-insensitive: on macOS and Windows `.ENV` or `.Git/config` open the same files.
+    if any(part.lower() in REFUSED_DIRS for part in p.parts):
         return True
-    return any(fnmatch(p.name, g) for g in REFUSED_GLOBS)
+    return any(fnmatch(p.name.lower(), g) for g in REFUSED_GLOBS)
 
 
 def as_untrusted(source: str, content: str) -> str:

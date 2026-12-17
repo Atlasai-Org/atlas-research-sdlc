@@ -16,10 +16,22 @@ from atlas_research_sdlc.ports.search import SearchHit, SearchPort
 from atlas_research_sdlc.ports.secrets import SecretsPort
 from atlas_research_sdlc.ports.trace import TracePort
 from atlas_research_sdlc.ports.tracker import IssueRef, TrackerPort
-from atlas_research_sdlc.ports.workflow_engine import EngineStatus, GatePrompt, WorkflowEngine
+from atlas_research_sdlc.ports.workflow_engine import (
+    END_NODE,
+    Applier,
+    EngineFactory,
+    EngineStatus,
+    GatePrompt,
+    RunState,
+    StageRunner,
+    WorkflowEngine,
+)
 
 __all__ = [
+    "END_NODE",
+    "Applier",
     "ArtifactStorePort",
+    "EngineFactory",
     "EngineStatus",
     "Event",
     "EventStorePort",
@@ -28,9 +40,11 @@ __all__ = [
     "ModelPort",
     "RepoPort",
     "RunRecord",
+    "RunState",
     "SearchHit",
     "SearchPort",
     "SecretsPort",
+    "StageRunner",
     "TracePort",
     "TrackerPort",
     "WorkflowEngine",
