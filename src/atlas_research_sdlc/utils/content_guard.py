@@ -29,11 +29,13 @@ REFUSED_GLOBS = (
     "secrets*",
 )
 REFUSED_DIRS = (".git", ".atlasai", ".ssh", ".aws", ".gnupg")
+# Shorter values are too likely to match ordinary text, so they are not masked.
+MIN_SECRET_LENGTH = 6
 
 
 def mask_secrets(value: Any, secrets: Iterable[str]) -> Any:
     """Replace every known secret value inside strings, dicts and lists."""
-    vals = sorted({s for s in secrets if s and len(s) >= 6}, key=len, reverse=True)
+    vals = sorted({s for s in secrets if s and len(s) >= MIN_SECRET_LENGTH}, key=len, reverse=True)
     if not vals:
         return value
 
