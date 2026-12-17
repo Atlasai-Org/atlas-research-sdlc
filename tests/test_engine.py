@@ -108,3 +108,15 @@ def test_only_the_stage_owner_may_write_its_artifact(project):
         svc._write_artifact(run, "brief", "planner", "x")
     ref = svc._write_artifact(run, "brief", playbook.stage("brief").agent, "# ok")
     assert ref.stage == "brief"
+
+
+def test_raising_the_budget_lowers_the_spend_the_cap_check_sees(project):
+    """The event `raise_budget` writes is the one `RunBudget` subtracts, so a raise takes effect."""
+    svc = service(project, Script())
+    run_id, _ = svc.start("demo", "Meeting notes to tickets")
+    svc.p.events.append(run_id, "scribe", "model.usage", {"total_tokens": 500})
+    used_before, cap = svc.tokens(run_id)
+    svc.raise_budget(run_id, 200)
+    used_after, cap_after = svc.tokens(run_id)
+    assert used_after == used_before - 200
+    assert cap_after == cap  # the configured cap is unchanged; the raise reduces counted spend
