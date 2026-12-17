@@ -2,10 +2,15 @@
 
 from __future__ import annotations
 
+from types import SimpleNamespace
+
+import pytest
 from conftest import GOOD_DOC, Script, last_user_text, service
 from langgraph.graph import END
 from pydantic_ai.messages import ModelResponse, TextPart
 
+from atlas_research_sdlc.app import catalog
+from atlas_research_sdlc.domain.errors import PolicyViolation
 from atlas_research_sdlc.domain.models import GateDecision, sha256_bytes
 from atlas_research_sdlc.ports import END_NODE
 
@@ -91,3 +96,15 @@ def test_reconcile_ignores_a_logged_decision_for_a_gate_the_run_has_passed(proje
     assert svc.status(run_id).pending.stage == later_stage  # nothing was replayed
     applied = svc.p.events.events(run_id, "gate.decision.applied")
     assert applied[-1].detail == {"decision_id": "old", "reconciled": "noop"}
+
+
+def test_only_the_stage_owner_may_write_its_artifact(project):
+    """S5: the core refuses an artifact from any agent the playbook does not name for the stage."""
+    svc = service(project, Script())
+    run_id, _ = svc.start("demo", "Meeting notes to tickets")
+    _, playbook, _, _ = catalog.load_snapshot(svc.p.events.load_snapshot(run_id))
+    run = SimpleNamespace(run_id=run_id, playbook=playbook)
+    with pytest.raises(PolicyViolation):
+        svc._write_artifact(run, "brief", "planner", "x")
+    ref = svc._write_artifact(run, "brief", playbook.stage("brief").agent, "# ok")
+    assert ref.stage == "brief"

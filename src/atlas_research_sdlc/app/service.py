@@ -15,7 +15,12 @@ from pathlib import Path
 from typing import Any
 
 from atlas_research_sdlc.config import STATE_DIR
-from atlas_research_sdlc.domain.errors import AtlasError, SchemaMismatch, StaleApproval
+from atlas_research_sdlc.domain.errors import (
+    AtlasError,
+    PolicyViolation,
+    SchemaMismatch,
+    StaleApproval,
+)
 from atlas_research_sdlc.domain.models import (
     AGENT_AUTHOR_EMAIL,
     AGENT_AUTHOR_NAME,
@@ -140,6 +145,17 @@ class RunService:
             inputs[prev] = ref
         return inputs, None
 
+    def _write_artifact(self, run: _RunCtx, stage: str, author: str, content: str) -> ArtifactRef:
+        """Rule S5: only the agent the playbook names for a stage writes its artifact.
+
+        The harness, not the model, writes the file, into the stage's own folder. The playbook
+        (domain) says who owns the stage, so the check lives here and not in the store adapter.
+        """
+        owner = run.playbook.stage(stage).agent
+        if author != owner:
+            raise PolicyViolation(f"agent '{author}' may not write artifacts of stage '{stage}'")
+        return self.p.store.write(run.run_id, stage, author, content)
+
     def _run_stage(self, run: _RunCtx, stage: str, state: RunState) -> dict[str, Any]:
         spec = run.playbook.stage(stage)
         agent = run.agents[spec.agent]
@@ -170,8 +186,7 @@ class RunService:
         result = run.harness.run(agent, task, ToolRegistry(agent.tools), ctx)
         update: dict[str, Any] = {"notice": None}
         if result.content:
-            # The harness, not the model, writes the file, into the stage's own folder (S5).
-            ref = self.p.store.write(run.run_id, stage, agent.name, spec.agent, result.content)
+            ref = self._write_artifact(run, stage, agent.name, result.content)
             self.p.events.append(
                 run.run_id,
                 agent.name,
