@@ -105,8 +105,8 @@ class RunService:
       artifact write) and its post-gate step (`_apply`: git commit and other side effects).
 
     It decides nothing about how a graph runs (the `WorkflowEngine` does) or how a model is called
-    (the `ModelPort` does). Operations that advance a run (`start`, `decide`, `resume`) hold the
-    per-run lock, so two processes cannot move the same run at once.
+    (the `ModelPort` does). Operations that advance a run (`start`, `decide`, `resume`,
+    `reconcile`) hold the per-run lock, so two processes cannot move the same run at once.
     Built once by `app/wiring.py`, which supplies the adapters as `Ports`.
     """
 
