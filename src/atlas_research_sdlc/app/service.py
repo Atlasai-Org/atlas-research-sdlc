@@ -91,6 +91,25 @@ class _RunCtx:
 
 
 class RunService:
+    """The application service for runs: the one entry point the CLI (and later an MCP server or
+    dashboard) uses to do anything with a run.
+
+    A run is one playbook executed for one idea. This class is not the workflow itself. It
+    coordinates the pieces around it, each reached through a port:
+
+    - starts a run (`start`), and reports where it stands (`status`, `runs`, `log`, `tokens`);
+    - applies the human's decision at a gate (`decide`), after checking it is allowed (S4, S8);
+    - recovers from a crash or a stopped stage (`resume`, `reconcile`);
+    - lets a human edit an artifact and re-checks it (`prepare_edit`, `verify_edit`);
+    - runs the work of each stage for the workflow engine (`_run_stage`: agent harness, then the
+      artifact write) and its post-gate step (`_apply`: git commit and other side effects).
+
+    It decides nothing about how a graph runs (the `WorkflowEngine` does) or how a model is called
+    (the `ModelPort` does). Operations that advance a run (`start`, `decide`, `resume`) hold the
+    per-run lock, so two processes cannot move the same run at once.
+    Built once by `app/wiring.py`, which supplies the adapters as `Ports`.
+    """
+
     def __init__(self, ports: Ports, config_text: str | None = None) -> None:
         self.p = ports
         self.config_text = config_text
