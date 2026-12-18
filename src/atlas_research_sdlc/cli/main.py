@@ -45,6 +45,13 @@ def _fail(e: Exception) -> None:
 
 
 def _show_gate(svc: RunService, run_id: str, st: EngineStatus) -> bytes | None:
+    """Print what the run is waiting on, so a human can decide. Returns the artifact's bytes.
+
+    There are two kinds of gate (`g.kind`):
+    - "review": an agent produced an artifact and you approve, reject or edit it.
+    - "failure": the agent could not produce an artifact that passed its checks (or hit a limit),
+      so there may be no artifact, or only the last failed attempt, and you retry, edit or abort.
+    """
     g = st.pending
     if g is None:
         raise AtlasError(f"{run_id} is not waiting at a gate")
@@ -52,11 +59,15 @@ def _show_gate(svc: RunService, run_id: str, st: EngineStatus) -> bytes | None:
     typer.secho(f"\n=== {run_id} | gate: {g.stage} ({g.kind}) ===", bold=True)
     typer.echo(f"tokens used: {used:,} of {cap:,}")
     if g.reason:
+        # Why we are here when it is not a plain review: a failure, or a notice from the engine.
         typer.secho(f"note: {g.reason}", fg="yellow")
     data = None
     if g.artifact:
+        # Read the file's exact bytes: the approval is pinned to their sha256 (rule S4).
         path = Path(svc.p.store.abspath(g.artifact))
         data = path.read_bytes() if path.exists() else b""
+        # The text is agent output, so strip terminal control codes and flag hidden content
+        # (invisible Unicode, HTML comments, misleading links) before it reaches your screen (S6).
         text, warnings = sanitize_for_terminal(data.decode("utf-8", errors="replace"))
         typer.echo(f"artifact: {g.artifact.path}  (sha256 {sha256_bytes(data)[:12]})")
         typer.echo("-" * 72)
@@ -65,6 +76,7 @@ def _show_gate(svc: RunService, run_id: str, st: EngineStatus) -> bytes | None:
         for w in warnings:
             typer.secho(f"warning: {w}", fg="yellow")
     if g.verifier:
+        # The automatic checks (word count, required sections...) that ran on this artifact.
         if g.verifier.get("ok"):
             typer.secho("verifier: passed", fg="green")
         else:
@@ -84,20 +96,24 @@ class _Draft:
 def _edit_flow(svc: RunService, run_id: str, stage: str, draft: _Draft) -> GateDecision | None:
     ref = draft.ref or svc.prepare_edit(run_id, stage)  # a first edit copies; later ones continue
     path = svc.p.store.abspath(ref)
+    # Open your $EDITOR on the copy. Your change never overwrites the agent's original file.
     click.edit(filename=path, editor=os.environ.get("EDITOR"))
     ref, report = svc.verify_edit(run_id, stage, ref)
-    draft.ref = ref
+    draft.ref = ref  # remember the edit: pressing `e` again reopens this file, not a fresh copy
     if report.ok:
         typer.secho("verifier on your edit: passed", fg="green")
     else:
         typer.secho("verifier on your edit: failed", fg="red")
         for p in report.problems:
             typer.echo(f"  - {p}")
+    # Two cases once the edit is checked:
+    # - verifier passed: a plain "approve your edit?" confirmation.
+    # - verifier failed: you may still approve, but it is logged as a verifier override.
     override = not report.ok
     if override and not typer.confirm("Approve anyway (logged as a verifier override)?"):
-        return None
+        return None  # you declined: the gate stays open and your edit is kept in `draft`
     if not override and not typer.confirm(f"Approve your edit {ref.path}?", default=True):
-        return None
+        return None  # you declined: the gate stays open and your edit is kept in `draft`
     return GateDecision(
         action="approve",
         stage=stage,
